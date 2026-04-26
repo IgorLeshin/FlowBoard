@@ -2,7 +2,6 @@ using System.Text.Json.Serialization;
 using FlowBoardAPI.Behaviors;
 using FlowBoardAPI.Data;
 using FlowBoardAPI.Hubs;
-using FlowBoardAPI.Services;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,10 +16,6 @@ builder.Services.AddSwaggerGen();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
-
-builder.Services.AddScoped<IBoardService, BoardService>();
-builder.Services.AddScoped<IColumnService, ColumnService>();
-builder.Services.AddScoped<ITaskService, TaskService>();
 
 builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));

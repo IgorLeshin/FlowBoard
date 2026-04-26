@@ -1,19 +1,23 @@
+using FlowBoardAPI.Data;
 using FlowBoardAPI.DTOs;
 using FlowBoardAPI.Hubs;
-using FlowBoardAPI.Services;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
 
 namespace FlowBoardAPI.Features.Columns.UpdateColumn;
 
-public class UpdateColumnCommandHandler(IColumnService columnService, IHubContext<BoardHub> hubContext)
+public class UpdateColumnCommandHandler(AppDbContext db, IHubContext<BoardHub> hubContext)
     : IRequestHandler<UpdateColumnCommand, ColumnDto?>
 {
     public async Task<ColumnDto?> Handle(UpdateColumnCommand request, CancellationToken cancellationToken)
     {
-        var column = await columnService.UpdateColumnAsync(request.Id, new UpdateColumnRequest(request.Name));
-        if (column is not null)
-            await hubContext.Clients.Group("board-1").SendAsync("BoardUpdated", cancellationToken);
-        return column;
+        var column = await db.Columns.FindAsync(request.Id);
+        if (column is null) return null;
+
+        column.Name = request.Name;
+        await db.SaveChangesAsync(cancellationToken);
+
+        await hubContext.Clients.Group($"board-{column.BoardId}").SendAsync("BoardUpdated", cancellationToken);
+        return new ColumnDto(column.Id, column.Name, column.Order, column.BoardId, []);
     }
 }
