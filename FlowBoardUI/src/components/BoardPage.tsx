@@ -8,8 +8,11 @@ import { KanbanColumn } from "./KanbanColumn";
 import { CreateTaskModal } from "./CreateTaskModal";
 import { EditTaskModal } from "./EditTaskModal";
 import { TaskCard } from "./TaskCard";
+import { UndoToastStack } from "./UndoToastStack";
+import type { PendingDeletion } from "./UndoToastStack";
 
 const BOARD_ID = 1;
+const UNDO_DURATION = 5000;
 
 export function BoardPage() {
   const [board, setBoard] = useState<Board | null>(null);
@@ -19,8 +22,11 @@ export function BoardPage() {
   const [createColumnId, setCreateColumnId] = useState<number | null>(null);
   const [editTask, setEditTask] = useState<Task | null>(null);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
+  const [pendingDeletions, setPendingDeletions] = useState<Map<number, PendingDeletion>>(new Map());
 
   const isDraggingRef = useRef(false);
+  const pendingTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+  const pendingIdsRef = useRef<Set<number>>(new Set());
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
@@ -29,7 +35,15 @@ export function BoardPage() {
   const loadBoard = async () => {
     try {
       const data = await getBoard(BOARD_ID);
-      setBoard(data);
+      const pendingIds = pendingIdsRef.current;
+      const filtered = pendingIds.size === 0 ? data : {
+        ...data,
+        columns: data.columns.map((col) => ({
+          ...col,
+          tasks: col.tasks.filter((t) => !pendingIds.has(t.id)),
+        })),
+      };
+      setBoard(filtered);
     } catch {
       setError("Failed to load board.");
     } finally {
@@ -52,6 +66,7 @@ export function BoardPage() {
 
     return () => {
       started.finally(() => connection.stop());
+      pendingTimersRef.current.forEach(clearTimeout);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -112,7 +127,10 @@ export function BoardPage() {
     setBoard(fresh);
   };
 
-  const handleDeleteTask = async (taskId: number) => {
+  const handleDeleteTask = (taskId: number) => {
+    const task = board?.columns.flatMap((c) => c.tasks).find((t) => t.id === taskId);
+    if (!task) return;
+
     setBoard((prev) => {
       if (!prev) return prev;
       return {
@@ -123,13 +141,42 @@ export function BoardPage() {
         })),
       };
     });
-    try {
-      await deleteTask(taskId);
-      const fresh = await getBoard(BOARD_ID);
-      setBoard(fresh);
-    } catch {
-      await loadBoard();
-    }
+
+    pendingIdsRef.current.add(taskId);
+    setPendingDeletions((prev) => new Map(prev).set(taskId, { task, startTime: Date.now() }));
+
+    const timerId = setTimeout(async () => {
+      pendingIdsRef.current.delete(taskId);
+      setPendingDeletions((prev) => {
+        const next = new Map(prev);
+        next.delete(taskId);
+        return next;
+      });
+      pendingTimersRef.current.delete(taskId);
+      try {
+        await deleteTask(taskId);
+        const fresh = await getBoard(BOARD_ID);
+        setBoard(fresh);
+      } catch {
+        await loadBoard();
+      }
+    }, UNDO_DURATION);
+
+    pendingTimersRef.current.set(taskId, timerId);
+  };
+
+  const handleUndoDelete = async (taskId: number) => {
+    const timerId = pendingTimersRef.current.get(taskId);
+    if (timerId !== undefined) clearTimeout(timerId);
+    pendingTimersRef.current.delete(taskId);
+    pendingIdsRef.current.delete(taskId);
+    setPendingDeletions((prev) => {
+      const next = new Map(prev);
+      next.delete(taskId);
+      return next;
+    });
+    const fresh = await getBoard(BOARD_ID);
+    setBoard(fresh);
   };
 
   if (loading) {
@@ -198,6 +245,12 @@ export function BoardPage() {
           onClose={() => setEditTask(null)}
         />
       )}
+
+      <UndoToastStack
+        pendingDeletions={pendingDeletions}
+        onUndo={handleUndoDelete}
+        duration={UNDO_DURATION}
+      />
     </div>
   );
 }
