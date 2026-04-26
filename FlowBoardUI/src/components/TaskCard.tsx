@@ -31,27 +31,27 @@ export function TaskCard({ task, onEdit, onDelete }: Props) {
     <div
       ref={setNodeRef}
       style={style}
+      {...listeners}
+      {...attributes}
       className="bg-white rounded-lg border border-gray-200 p-3 shadow-sm cursor-grab active:cursor-grabbing select-none"
     >
       <div className="flex items-start justify-between gap-2">
-        <span
-          {...listeners}
-          {...attributes}
-          className="flex-1 font-medium text-gray-800 text-sm leading-snug"
-        >
+        <span className="flex-1 font-medium text-gray-800 text-sm leading-snug">
           {task.title}
         </span>
         <div className="flex gap-1 shrink-0">
           <button
             onClick={() => onEdit(task)}
-            className="text-gray-400 hover:text-blue-500 text-xs px-1 transition-colors"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="text-gray-400 hover:text-blue-500 text-xs px-1 transition-colors cursor-pointer"
             title="Edit"
           >
             ✎
           </button>
           <button
             onClick={() => onDelete(task.id)}
-            className="text-gray-400 hover:text-red-500 text-xs px-1 transition-colors"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="text-gray-400 hover:text-red-500 text-xs px-1 transition-colors cursor-pointer"
             title="Delete"
           >
             ✕
