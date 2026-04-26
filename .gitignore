@@ -1,0 +1,29 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.log
+appsettings.Development.json
+
+# EF Core migrations temp
+*.mdf
+*.ldf
+
+# NuGet
+packages/
+*.nupkg
+
+# Node / Vite
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.DS_Store
+Thumbs.db
