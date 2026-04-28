@@ -1,0 +1,43 @@
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      SA_PASSWORD: "FlowBoard_Dev_123"
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Developer"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD", "/opt/mssql-tools18/bin/sqlcmd", "-S", "localhost", "-U", "sa", "-P", "FlowBoard_Dev_123", "-Q", "SELECT 1", "-No"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  api:
+    build:
+      context: ./FlowBoardAPI
+      dockerfile: FlowBoardAPI/Dockerfile
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=db,1433;Database=FlowBoardDb;User Id=sa;Password=FlowBoard_Dev_123;TrustServerCertificate=True;MultipleActiveResultSets=true"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5284:8080"
+
+  frontend:
+    build:
+      context: ./FlowBoardUI
+      dockerfile: Dockerfile
+    environment:
+      API_BASE_URL: "http://api:8080"
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+
+volumes:
+  sqldata:

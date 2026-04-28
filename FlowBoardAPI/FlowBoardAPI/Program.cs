@@ -26,10 +26,14 @@ builder.Services.AddSignalR();
 
 builder.Services.AddCors(options =>
     options.AddPolicy("FrontendPolicy", policy =>
-        policy.WithOrigins("http://localhost:5173")
+    {
+        var origins = builder.Configuration.GetSection("AllowedCorsOrigins").Get<string[]>()
+            ?? new[] { "http://localhost:5173" };
+        policy.WithOrigins(origins)
               .AllowAnyHeader()
               .AllowAnyMethod()
-              .AllowCredentials()));
+              .AllowCredentials();
+    }));
 
 var app = builder.Build();
 
