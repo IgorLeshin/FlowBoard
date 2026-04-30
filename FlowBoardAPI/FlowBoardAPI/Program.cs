@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Anthropic.SDK;
 using FlowBoardAPI.Behaviors;
 using FlowBoardAPI.Data;
 using FlowBoardAPI.Hubs;
@@ -21,6 +22,9 @@ builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
 
 builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
+
+builder.Services.AddSingleton(new AnthropicClient(
+    new APIAuthentication(builder.Configuration["Anthropic:ApiKey"]!)));
 
 builder.Services.AddSignalR();
 

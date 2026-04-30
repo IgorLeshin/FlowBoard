@@ -7,6 +7,7 @@ import { createBoardConnection } from "../api/signalr";
 import { KanbanColumn } from "./KanbanColumn";
 import { CreateTaskModal } from "./CreateTaskModal";
 import { EditTaskModal } from "./EditTaskModal";
+import { SummarizeBoardModal } from "./SummarizeBoardModal";
 import { TaskCard } from "./TaskCard";
 import { UndoToastStack } from "./UndoToastStack";
 import type { PendingDeletion } from "./UndoToastStack";
@@ -21,6 +22,7 @@ export function BoardPage() {
 
   const [createColumnId, setCreateColumnId] = useState<number | null>(null);
   const [editTask, setEditTask] = useState<Task | null>(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [pendingDeletions, setPendingDeletions] = useState<Map<number, PendingDeletion>>(new Map());
 
@@ -202,6 +204,14 @@ export function BoardPage() {
           <span className="text-white text-xs font-bold">F</span>
         </div>
         <h1 className="text-lg font-semibold text-gray-800">{board.name}</h1>
+        <div className="ml-auto">
+          <button
+            onClick={() => setSummaryOpen(true)}
+            className="px-4 py-2 text-sm bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-colors"
+          >
+            Сводка доски
+          </button>
+        </div>
       </header>
 
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
@@ -243,6 +253,13 @@ export function BoardPage() {
           task={editTask}
           onUpdated={handleTaskUpdated}
           onClose={() => setEditTask(null)}
+        />
+      )}
+
+      {summaryOpen && (
+        <SummarizeBoardModal
+          boardId={BOARD_ID}
+          onClose={() => setSummaryOpen(false)}
         />
       )}
 

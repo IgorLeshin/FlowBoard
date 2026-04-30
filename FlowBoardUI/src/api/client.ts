@@ -44,3 +44,6 @@ export const reorderColumns = (
   api
     .put(`/api/boards/${boardId}/columns/reorder`, { orderedColumnIds })
     .then(() => undefined);
+
+export const getBoardSummary = (boardId: number): Promise<{ summary: string }> =>
+  api.get<{ summary: string }>(`/api/boards/${boardId}/summary`).then((r) => r.data);

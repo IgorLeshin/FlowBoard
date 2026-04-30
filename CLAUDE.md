@@ -9,6 +9,7 @@ s:\FlowBoard\
 ├── FlowBoardAPI\        ← .NET 8 solution (open in Visual Studio)
 │   └── FlowBoardAPI\   ← project folder (.csproj lives here)
 ├── FlowBoardUI\         ← Vite + React + TypeScript frontend
+├── docker-compose.yml   ← 3-service Docker Compose setup (db, api, frontend)
 └── REQUIREMENTS.md      ← Full product spec v1.5 (source of truth for all features)
 ```
 
@@ -31,34 +32,54 @@ npm run lint     # eslint
 npx tsc --noEmit # type-check only
 ```
 
+### Docker (run from `s:\FlowBoard\`)
+```bash
+docker compose up --build   # build and start all services (db on 1433, api on 5284, frontend on 80)
+docker compose down         # stop and remove containers
+```
+
+### Scripts (PowerShell, run from `s:\FlowBoard\`)
+
+| Script | Purpose |
+|---|---|
+| `run_local.ps1` | Check prerequisites, restore packages, build API, then launch API and frontend each in a separate PowerShell window (LocalDB, no Docker). |
+| `deploy_docker.ps1` | Stop existing Compose stack, rebuild all images, start all services in detached mode. |
+| `deploy_azure.ps1` | Build API + frontend Docker images, push to ACR, deploy to Azure Container Apps, set Anthropic key as a Container App secret. |
+
+`deploy_azure.ps1` requires two sibling files that are **not committed**:
+- `deploy-vars.ps1` — defines `$ACR_NAME`, `$ACR_SERVER`, `$RG` (resource group).
+- `deploy-secrets.ps1` (optional) — defines `$ANTHROPIC_API_KEY`; if absent, the key is not updated on deploy.
+
 ## Architecture
 
-### Backend — CQRS via MediatR over a service layer
+### Backend — CQRS via MediatR, handlers work directly with DbContext
 
-`Program.cs` wires everything: EF Core → SQL Server LocalDB, MediatR (scans assembly for handlers), three scoped services, SignalR hub, CORS for the frontend origin (with credentials), and `JsonStringEnumConverter` globally (so `Priority` serialises as `"Critical"` not `3`). No HTTPS redirect — dev runs on plain HTTP.
+`Program.cs` wires everything: EF Core → SQL Server, MediatR (scans assembly for handlers), SignalR hub, CORS (origins from `AllowedCorsOrigins` in `appsettings.json`, fallback `http://localhost:5173`), `AnthropicClient` singleton (API key from `Anthropic:ApiKey`), and `JsonStringEnumConverter` globally (so `Priority` serialises as `"Critical"` not `3`). No HTTPS redirect — dev runs on plain HTTP.
 
-Data flow: **Controller → MediatR → Handler → Service → AppDbContext (EF Core) → SQL Server LocalDB**  
+Data flow: **Controller → MediatR → Handler → AppDbContext (EF Core) → SQL Server**  
 Real-time: **Handler → `IHubContext<BoardHub>` → SignalR → frontend**
+
+There is no service layer — handlers inject `AppDbContext` directly and perform all database operations inline.
 
 - `Models/` — EF entities: `Board`, `Column`, `TaskItem` (named `TaskItem` to avoid clash with `System.Threading.Tasks.Task`), `Priority` enum (Low=0 … Critical=3, values drive sort order)
 - `Data/AppDbContext` — three DbSets; `TaskItem` explicitly mapped to table `Tasks`
 - `Data/DbSeeder` — idempotent seed: one board "FlowBoard" + columns To Do / In Progress / Done; guarded by `AnyAsync`
-- `Services/` — `BoardService`, `ColumnService`, `TaskService` each with a matching interface; consumed by MediatR handlers, not controllers directly
 - `DTOs/` — C# records; Priority is always a string in responses/requests
 - `Controllers/` — thin; dispatch commands/queries via `IMediator`; `ColumnsController` catches `InvalidOperationException` returned from the handler and returns 409 when a column is not empty
 - `Features/` — CQRS handlers, one folder per use-case (see below)
 - `Behaviors/` — MediatR pipeline behaviors; currently `LoggingBehavior` logs all commands and queries
 - `Hubs/BoardHub.cs` — SignalR hub; clients call `JoinBoard(boardId)` / `LeaveBoard(boardId)` to enter/leave the group `board-{boardId}`; the server broadcasts `BoardUpdated` to that group after any mutating operation
 
-Task sort order is applied in `BoardService.GetBoardAsync`: `Priority DESC → CreatedAt DESC → Id ASC`. Clients must not re-sort — render tasks in the order the API returns them.
+Task sort order is applied in `GetBoardQueryHandler`: `Priority DESC → CreatedAt DESC → Id ASC`. Clients must not re-sort — render tasks in the order the API returns them.
 
 ### Features (CQRS handlers)
 
 ```
 Features/
 ├── Boards/
-│   ├── GetBoard/           ← GetBoardQuery + Handler (calls BoardService)
-│   └── ReorderColumns/     ← ReorderColumnsCommand + Handler (int[] columnIds)
+│   ├── GetBoard/           ← GetBoardQuery + Handler (queries AppDbContext directly)
+│   ├── ReorderColumns/     ← ReorderColumnsCommand + Handler (int[] columnIds)
+│   └── SummarizeBoard/     ← SummarizeBoardQuery + Handler + BoardSummaryDto
 ├── Columns/
 │   ├── CreateColumn/       ← CreateColumnCommand + Handler
 │   ├── UpdateColumn/       ← UpdateColumnCommand + Handler
@@ -70,23 +91,31 @@ Features/
     └── DeleteTask/         ← DeleteTaskCommand + Handler
 ```
 
+#### AI Board Summary (`GET /api/boards/{id}/summary`)
+
+`SummarizeBoardQueryHandler` loads the full board with columns and tasks, builds a plain-text representation, and calls Claude Haiku (`AnthropicModels.Claude45Haiku`) via `Anthropic.SDK` to generate a daily-standup-style summary in Russian. Returns `BoardSummaryDto { string Summary }`. The `AnthropicClient` is registered as a singleton; the API key must be set in `Anthropic:ApiKey` — use [User Secrets](https://learn.microsoft.com/en-us/aspnet/core/security/app-secrets) for local dev (`dotnet user-secrets set "Anthropic:ApiKey" "<key>"`).
+
 ### Frontend — single-page, no router
 
 `App.tsx` renders `<BoardPage />` directly. No React Router, no global state library — `BoardPage` owns all state via `useState`.
 
 Key patterns:
 - **Optimistic updates then server reload**: drag-to-move and delete update local state immediately, then call the API and reload `getBoard(1)` to reconcile authoritative sort order
+- **Undo delete (5-second grace period)**: deleting a task removes it from local state immediately but delays the actual API call by 5 seconds. During that window, the user can undo. The task is never sent to the server until the timer expires, so undo simply cancels the timer and reloads the board. State is tracked via `pendingDeletions: Map<number, PendingDeletion>`, `pendingIdsRef: Set<number>`, and `pendingTimersRef: Map<number, ReturnType<typeof setTimeout>>`. `UndoToastStack` renders stacked toasts with a CSS-animated countdown progress bar.
 - **Real-time updates**: `BoardPage` connects to the SignalR hub on mount via `createBoardConnection()`, joins group `board-1`, and reloads board state when a `BoardUpdated` event arrives — reload is skipped while a drag is in progress to avoid race conditions
 - **Drag & drop**: `DndContext` wraps the board; `useDraggable` on `TaskCard` (id = `task-{id}`, full task object in `data`); `useDroppable` on `KanbanColumn` (id = `column-{id}`). `DragOverlay` renders a rotated ghost card while dragging. Uses `@dnd-kit/core` and `@dnd-kit/sortable`
-- `src/api/client.ts` — single Axios instance with `baseURL: http://localhost:5284`; all API functions live here, including `reorderColumns()`
+- `src/api/client.ts` — single Axios instance; `baseURL` is `VITE_API_URL` env var (falls back to `""` = same origin, works in Docker/prod); all API functions live here, including `reorderColumns()` and `getBoardSummary()`
 - `src/api/signalr.ts` — factory that creates a `HubConnection` to `/hubs/board` with `withAutomaticReconnect()`
 - `src/types/index.ts` — shared TypeScript interfaces; `Priority` is a string union matching the backend enum names
-- `src/components/` — `BoardPage`, `KanbanColumn`, `TaskCard`, `CreateTaskModal`, `EditTaskModal`
+- `src/components/` — `BoardPage`, `KanbanColumn`, `TaskCard`, `CreateTaskModal`, `EditTaskModal`, `UndoToastStack`, `SummarizeBoardModal`
 
 ### Database
-SQL Server LocalDB (`(localdb)\mssqllocaldb`), database `FlowBoardDb`.  
+
+**Local dev**: SQL Server LocalDB (`(localdb)\mssqllocaldb`), database `FlowBoardDb`.  
 Files: `C:\Users\<user>\FlowBoardDb.mdf` / `FlowBoardDb_log.ldf`.  
 Connect in SSMS or VS SQL Server Object Explorer with server name `(localdb)\mssqllocaldb`, Windows Authentication.
+
+**Docker**: SQL Server 2022 container on port 1433. Connection string: `Server=db,1433;Database=FlowBoardDb;User Id=sa;Password=FlowBoard_Dev_123;TrustServerCertificate=True`.
 
 ## Key constraints from REQUIREMENTS.md
 
@@ -94,4 +123,6 @@ Connect in SSMS or VS SQL Server Object Explorer with server name `(localdb)\mss
 - `UseHttpsRedirection` is intentionally absent — plain HTTP for dev to avoid CORS/redirect issues with Axios
 - `UseCors` must come before `UseAuthorization` and `MapControllers` in the pipeline; CORS policy allows the frontend origin with credentials (required for SignalR WebSocket upgrade)
 - Board ID is hardcoded as `1` in the frontend — no auth, no multi-user, no multi-board yet
+- `VITE_API_URL` must be set in `.env` or Docker env for non-localhost deployments; empty string = same origin (correct for Docker Compose where nginx proxies the API)
+- Anthropic API key is **never** committed — set via User Secrets locally (`Anthropic:ApiKey`) or as an env var / Docker secret in other environments
 - REQUIREMENTS.md v1.5 describes a much larger future scope (auth, teams, roles, comments, multiple boards) — do not implement features beyond the current phase without explicit instruction

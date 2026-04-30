@@ -27,3 +27,6 @@ dist/
 .idea/
 *.DS_Store
 Thumbs.db
+
+# Секреты деплоя — не коммитить
+deploy-secrets.ps1

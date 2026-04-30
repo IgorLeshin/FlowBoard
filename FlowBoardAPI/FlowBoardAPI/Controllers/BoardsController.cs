@@ -1,5 +1,6 @@
 using FlowBoardAPI.Features.Boards.GetBoard;
 using FlowBoardAPI.Features.Boards.ReorderColumns;
+using FlowBoardAPI.Features.Boards.SummarizeBoard;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,5 +22,12 @@ public class BoardsController(IMediator mediator) : ControllerBase
     {
         await mediator.Send(command with { BoardId = boardId });
         return NoContent();
+    }
+
+    [HttpGet("{id:int}/summary")]
+    public async Task<IActionResult> SummarizeBoard(int id)
+    {
+        var result = await mediator.Send(new SummarizeBoardQuery(id));
+        return result is null ? NotFound() : Ok(result);
     }
 }

@@ -1,0 +1,70 @@
+import { useEffect, useState } from "react";
+import { getBoardSummary } from "../api/client";
+
+interface Props {
+  boardId: number;
+  onClose: () => void;
+}
+
+function renderLine(line: string, index: number) {
+  const parts = line.split("**");
+  if (parts.length === 1) {
+    return <span key={index}>{line}</span>;
+  }
+  return (
+    <span key={index}>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? <strong key={i}>{part}</strong> : part
+      )}
+    </span>
+  );
+}
+
+export function SummarizeBoardModal({ boardId, onClose }: Props) {
+  const [summary, setSummary] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    getBoardSummary(boardId)
+      .then((data) => setSummary(data.summary))
+      .catch(() => setError("Не удалось получить сводку. Проверьте API ключ и попробуйте снова."))
+      .finally(() => setLoading(false));
+  }, [boardId]);
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4">
+        <div className="flex items-center justify-between px-5 py-4 border-b">
+          <h3 className="font-semibold text-gray-800">Сводка доски</h3>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">✕</button>
+        </div>
+
+        <div className="p-5">
+          {loading && (
+            <p className="text-gray-500 text-sm text-center py-6">Анализирую доску…</p>
+          )}
+          {error && (
+            <p className="text-red-500 text-sm">{error}</p>
+          )}
+          {!loading && !error && (
+            <div className="text-sm text-gray-700 leading-relaxed space-y-1">
+              {summary.split("\n").map((line, i) => (
+                <p key={i}>{renderLine(line, i)}</p>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end px-5 py-4 border-t">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 text-sm bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
+          >
+            Закрыть
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
