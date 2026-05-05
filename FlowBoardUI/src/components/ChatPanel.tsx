@@ -2,6 +2,25 @@ import { useRef, useState } from "react";
 import { sendChatMessage, createTask } from "../api/client";
 import type { ProposedTask } from "../api/client";
 
+type SpeechRecognitionInstance = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: SpeechRecognitionEvent) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+type SpeechRecognitionEvent = {
+  results: { [i: number]: { [j: number]: { transcript: string } } };
+};
+
+const getSpeechRecognition = (): (new () => SpeechRecognitionInstance) | null =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition ?? null;
+
 interface ChatMessage {
   role: "user" | "assistant";
   text: string;
@@ -31,7 +50,38 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [creatingFor, setCreatingFor] = useState<number | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+
+  const toggleMic = () => {
+    if (isRecording) {
+      recognitionRef.current?.stop();
+      setIsRecording(false);
+      return;
+    }
+
+    const SR = getSpeechRecognition();
+    if (!SR) return;
+
+    const recognition = new SR();
+    recognition.lang = "ru-RU";
+    recognition.interimResults = false;
+    recognition.continuous = false;
+
+    recognition.onresult = (e) => {
+      const transcript = e.results[0][0].transcript;
+      setInput((prev) => (prev ? prev + " " + transcript : transcript));
+    };
+    recognition.onend = () => setIsRecording(false);
+    recognition.onerror = () => setIsRecording(false);
+
+    recognitionRef.current = recognition;
+    recognition.start();
+    setIsRecording(true);
+  };
+
+  const micSupported = getSpeechRecognition() !== null;
 
   const scrollToBottom = () => {
     setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
@@ -182,10 +232,26 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSend()}
-          placeholder="Напишите команду…"
+          placeholder={isRecording ? "Слушаю…" : "Напишите команду…"}
           disabled={loading}
           className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-50"
         />
+        {micSupported && (
+          <button
+            onClick={toggleMic}
+            disabled={loading}
+            title={isRecording ? "Остановить запись" : "Говорить"}
+            className={`px-3 py-2 rounded-lg transition-colors disabled:opacity-50 ${
+              isRecording
+                ? "bg-red-500 text-white animate-pulse hover:bg-red-600"
+                : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+            }`}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V21h2v-2.07A7 7 0 0 0 19 12h-2z"/>
+            </svg>
+          </button>
+        )}
         <button
           onClick={handleSend}
           disabled={loading || !input.trim()}
