@@ -197,7 +197,7 @@ export function BoardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex flex-col">
+    <div className="h-screen bg-gray-100 flex flex-col">
       <header className="bg-white border-b border-gray-200 px-6 py-4 flex items-center gap-3">
         <div className="w-6 h-6 bg-blue-500 rounded flex items-center justify-center">
           <span className="text-white text-xs font-bold">F</span>

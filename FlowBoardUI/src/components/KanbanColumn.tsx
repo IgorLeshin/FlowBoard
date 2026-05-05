@@ -25,7 +25,7 @@ export function KanbanColumn({ column, onAddTask, onEditTask, onDeleteTask }: Pr
 
       <div
         ref={setNodeRef}
-        className={`flex-1 flex flex-col gap-2 min-h-[120px] rounded-lg p-2 transition-colors ${
+        className={`kanban-scroll flex-1 flex flex-col gap-2 min-h-[120px] overflow-y-auto rounded-lg p-2 transition-colors ${
           isOver ? "bg-blue-50 border-2 border-blue-200 border-dashed" : "bg-gray-50"
         }`}
       >
