@@ -47,3 +47,18 @@ export const reorderColumns = (
 
 export const getBoardSummary = (boardId: number): Promise<{ summary: string }> =>
   api.get<{ summary: string }>(`/api/boards/${boardId}/summary`).then((r) => r.data);
+
+export interface ProposedTask {
+  title: string;
+  description?: string;
+  priority: Priority;
+  columnId: number;
+}
+
+export interface ChatResponse {
+  message: string;
+  proposedTasks?: ProposedTask[];
+}
+
+export const sendChatMessage = (boardId: number, message: string): Promise<ChatResponse> =>
+  api.post<ChatResponse>(`/api/boards/${boardId}/chat`, { message }).then((r) => r.data);

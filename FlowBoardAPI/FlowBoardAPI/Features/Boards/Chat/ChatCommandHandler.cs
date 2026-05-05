@@ -1,0 +1,192 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Anthropic.SDK;
+using Anthropic.SDK.Common;
+using Anthropic.SDK.Constants;
+using Anthropic.SDK.Messaging;
+using FlowBoardAPI.Data;
+using FlowBoardAPI.Features.Boards.SummarizeBoard;
+using FlowBoardAPI.Features.Tasks.CreateTask;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace FlowBoardAPI.Features.Boards.Chat;
+
+public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMediator mediator)
+    : IRequestHandler<ChatCommand, ChatDto?>
+{
+    private static readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    public async Task<ChatDto?> Handle(ChatCommand request, CancellationToken cancellationToken)
+    {
+        var board = await db.Boards
+            .Include(b => b.Columns.OrderBy(c => c.Order))
+                .ThenInclude(c => c.Tasks)
+            .FirstOrDefaultAsync(b => b.Id == request.BoardId, cancellationToken);
+
+        if (board is null) return null;
+
+        var orderedColumns = board.Columns.OrderBy(c => c.Order).ToList();
+        var firstColumnId = orderedColumns.FirstOrDefault()?.Id ?? 0;
+
+        var columnsContext = string.Join(", ", orderedColumns.Select(c => $"{c.Id}: {c.Name}"));
+        var tasksContext = orderedColumns
+            .SelectMany(c => c.Tasks.Select(t => $"{t.Id}: {t.Title} ({c.Name})"))
+            .Take(20);
+        var tasksStr = string.Join("; ", tasksContext);
+
+        var systemPrompt = $"""
+            Ты ассистент управления проектной доской FlowBoard. Отвечай только на русском.
+            Доступные колонки: {columnsContext}.
+            Задачи на доске: {(string.IsNullOrEmpty(tasksStr) ? "(пусто)" : tasksStr)}.
+            При создании задачи без указания колонки используй первую колонку (id={firstColumnId}).
+            Используй инструменты для выполнения действий. После выполнения кратко подтверди результат.
+            """;
+
+        var tools = BuildTools();
+        List<ProposedTaskDto>? proposedTasks = null;
+
+        var messages = new List<Message>
+        {
+            new(RoleType.User, request.Message, null)
+        };
+
+        var parameters = new MessageParameters
+        {
+            Model = AnthropicModels.Claude45Haiku,
+            MaxTokens = 2048,
+            System = [new SystemMessage(systemPrompt)],
+            Tools = tools,
+            Messages = messages
+        };
+
+        string finalMessage = "";
+
+        while (true)
+        {
+            var response = await anthropic.Messages.GetClaudeMessageAsync(parameters, cancellationToken);
+
+            messages.Add(new Message { Role = RoleType.Assistant, Content = response.Content });
+
+            if (response.StopReason != "tool_use")
+            {
+                finalMessage = response.Content.OfType<TextContent>().FirstOrDefault()?.Text ?? "";
+                break;
+            }
+
+            var toolResults = new List<ContentBase>();
+            foreach (var toolUse in response.Content.OfType<ToolUseContent>())
+            {
+                string result = toolUse.Name switch
+                {
+                    "create_task" => await ExecuteCreateTask(toolUse, firstColumnId, cancellationToken),
+                    "get_board_summary" => await ExecuteGetBoardSummary(request.BoardId, cancellationToken),
+                    "propose_subtasks" => ExecuteProposeSubtasks(toolUse, firstColumnId, out proposedTasks),
+                    _ => $"Неизвестный инструмент: {toolUse.Name}"
+                };
+
+                toolResults.Add(new ToolResultContent
+                {
+                    ToolUseId = toolUse.Id,
+                    Content = [new TextContent { Text = result }]
+                });
+            }
+
+            messages.Add(new Message { Role = RoleType.User, Content = toolResults });
+        }
+
+        return new ChatDto(finalMessage, proposedTasks);
+    }
+
+    private async Task<string> ExecuteCreateTask(ToolUseContent toolUse, int defaultColumnId, CancellationToken ct)
+    {
+        var input = toolUse.Input;
+        var title = input?["title"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(title)) return "Ошибка: не указано название задачи";
+
+        var description = input?["description"]?.GetValue<string>();
+        var priority = input?["priority"]?.GetValue<string>() ?? "Medium";
+        var columnId = input?["columnId"]?.GetValue<int>() ?? defaultColumnId;
+
+        var task = await mediator.Send(new CreateTaskCommand(title, description, priority, columnId), ct);
+        return task is null ? "Ошибка: колонка не найдена" : $"Создана задача: \"{task.Title}\"";
+    }
+
+    private async Task<string> ExecuteGetBoardSummary(int boardId, CancellationToken ct)
+    {
+        var result = await mediator.Send(new SummarizeBoardQuery(boardId), ct);
+        return result?.Summary ?? "Не удалось получить сводку";
+    }
+
+    private static string ExecuteProposeSubtasks(ToolUseContent toolUse, int defaultColumnId, out List<ProposedTaskDto>? proposed)
+    {
+        proposed = null;
+        var subtasksNode = toolUse.Input?["subtasks"]?.AsArray();
+        if (subtasksNode is null || subtasksNode.Count == 0) return "Нет подзадач для предложения";
+
+        proposed = subtasksNode
+            .Where(n => n is not null)
+            .Select(n => new ProposedTaskDto(
+                n!["title"]?.GetValue<string>() ?? "Задача",
+                n["description"]?.GetValue<string>(),
+                n["priority"]?.GetValue<string>() ?? "Medium",
+                defaultColumnId
+            ))
+            .ToList();
+
+        return $"Предложено {proposed.Count} подзадач для подтверждения пользователем";
+    }
+
+    private static List<Anthropic.SDK.Common.Tool> BuildTools()
+    {
+        return
+        [
+            new Function("create_task", "Создаёт новую задачу на доске в указанной колонке",
+                JsonSerializer.SerializeToNode(new
+                {
+                    type = "object",
+                    properties = new
+                    {
+                        title = new { type = "string", description = "Название задачи" },
+                        description = new { type = "string", description = "Описание задачи (опционально)" },
+                        priority = new { type = "string", description = "Приоритет задачи", @enum = new[] { "Low", "Medium", "High", "Critical" } },
+                        columnId = new { type = "integer", description = "ID колонки, в которую добавить задачу" }
+                    },
+                    required = new[] { "title", "columnId" }
+                })!),
+
+            new Function("get_board_summary", "Возвращает сводку текущего состояния доски в стиле daily standup",
+                JsonSerializer.SerializeToNode(new
+                {
+                    type = "object",
+                    properties = new { }
+                })!),
+
+            new Function("propose_subtasks", "Предлагает пользователю список подзадач для подтверждения (задачи не создаются, пока пользователь не нажмёт «Создать»)",
+                JsonSerializer.SerializeToNode(new
+                {
+                    type = "object",
+                    properties = new
+                    {
+                        subtasks = new
+                        {
+                            type = "array",
+                            description = "Список предлагаемых подзадач",
+                            items = new
+                            {
+                                type = "object",
+                                properties = new
+                                {
+                                    title = new { type = "string", description = "Название подзадачи" },
+                                    description = new { type = "string", description = "Описание (опционально)" },
+                                    priority = new { type = "string", description = "Приоритет", @enum = new[] { "Low", "Medium", "High", "Critical" } }
+                                },
+                                required = new[] { "title" }
+                            }
+                        }
+                    },
+                    required = new[] { "subtasks" }
+                })!)
+        ];
+    }
+}

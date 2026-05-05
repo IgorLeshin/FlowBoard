@@ -1,3 +1,4 @@
+using FlowBoardAPI.Features.Boards.Chat;
 using FlowBoardAPI.Features.Boards.GetBoard;
 using FlowBoardAPI.Features.Boards.ReorderColumns;
 using FlowBoardAPI.Features.Boards.SummarizeBoard;
@@ -30,4 +31,13 @@ public class BoardsController(IMediator mediator) : ControllerBase
         var result = await mediator.Send(new SummarizeBoardQuery(id));
         return result is null ? NotFound() : Ok(result);
     }
+
+    [HttpPost("{id:int}/chat")]
+    public async Task<IActionResult> Chat(int id, [FromBody] ChatRequest request)
+    {
+        var result = await mediator.Send(new ChatCommand(id, request.Message));
+        return result is null ? NotFound() : Ok(result);
+    }
 }
+
+public record ChatRequest(string Message);

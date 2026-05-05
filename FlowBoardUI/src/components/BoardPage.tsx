@@ -8,6 +8,7 @@ import { KanbanColumn } from "./KanbanColumn";
 import { CreateTaskModal } from "./CreateTaskModal";
 import { EditTaskModal } from "./EditTaskModal";
 import { SummarizeBoardModal } from "./SummarizeBoardModal";
+import { ChatPanel } from "./ChatPanel";
 import { TaskCard } from "./TaskCard";
 import { UndoToastStack } from "./UndoToastStack";
 import type { PendingDeletion } from "./UndoToastStack";
@@ -23,6 +24,7 @@ export function BoardPage() {
   const [createColumnId, setCreateColumnId] = useState<number | null>(null);
   const [editTask, setEditTask] = useState<Task | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [pendingDeletions, setPendingDeletions] = useState<Map<number, PendingDeletion>>(new Map());
 
@@ -198,13 +200,23 @@ export function BoardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100">
+    <div className="min-h-screen bg-gray-100 flex flex-col">
       <header className="bg-white border-b border-gray-200 px-6 py-4 flex items-center gap-3">
         <div className="w-6 h-6 bg-blue-500 rounded flex items-center justify-center">
           <span className="text-white text-xs font-bold">F</span>
         </div>
         <h1 className="text-lg font-semibold text-gray-800">{board.name}</h1>
-        <div className="ml-auto">
+        <div className="ml-auto flex gap-2">
+          <button
+            onClick={() => setChatOpen((v) => !v)}
+            className={`px-4 py-2 text-sm rounded-lg transition-colors ${
+              chatOpen
+                ? "bg-blue-600 text-white hover:bg-blue-700"
+                : "bg-blue-500 text-white hover:bg-blue-600"
+            }`}
+          >
+            AI Чат
+          </button>
           <button
             onClick={() => setSummaryOpen(true)}
             className="px-4 py-2 text-sm bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-colors"
@@ -214,31 +226,41 @@ export function BoardPage() {
         </div>
       </header>
 
-      <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-        <div className="flex gap-5 p-6 overflow-x-auto">
-          {board.columns.map((column) => (
-            <KanbanColumn
-              key={column.id}
-              column={column}
-              onAddTask={(colId) => setCreateColumnId(colId)}
-              onEditTask={(task) => setEditTask(task)}
-              onDeleteTask={handleDeleteTask}
-            />
-          ))}
-        </div>
-
-        <DragOverlay>
-          {activeTask && (
-            <div className="rotate-2 opacity-90">
-              <TaskCard
-                task={activeTask}
-                onEdit={() => {}}
-                onDelete={() => {}}
+      <div className="flex flex-1 overflow-hidden">
+        <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+          <div className="flex gap-5 p-6 overflow-x-auto flex-1">
+            {board.columns.map((column) => (
+              <KanbanColumn
+                key={column.id}
+                column={column}
+                onAddTask={(colId) => setCreateColumnId(colId)}
+                onEditTask={(task) => setEditTask(task)}
+                onDeleteTask={handleDeleteTask}
               />
-            </div>
-          )}
-        </DragOverlay>
-      </DndContext>
+            ))}
+          </div>
+
+          <DragOverlay>
+            {activeTask && (
+              <div className="rotate-2 opacity-90">
+                <TaskCard
+                  task={activeTask}
+                  onEdit={() => {}}
+                  onDelete={() => {}}
+                />
+              </div>
+            )}
+          </DragOverlay>
+        </DndContext>
+
+        {chatOpen && (
+          <ChatPanel
+            boardId={BOARD_ID}
+            onClose={() => setChatOpen(false)}
+            onBoardChanged={loadBoard}
+          />
+        )}
+      </div>
 
       {createColumnId !== null && (
         <CreateTaskModal

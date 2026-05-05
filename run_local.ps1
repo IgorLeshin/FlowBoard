@@ -47,6 +47,7 @@ Ok "API build succeeded"
 Step "Starting API  →  http://localhost:5284"
 Start-Process powershell -ArgumentList @(
     "-NoExit",
+    "-ExecutionPolicy", "Bypass",
     "-Command",
     "Set-Location '$API_DIR'; Write-Host 'API starting...' -ForegroundColor Cyan; dotnet run --no-build"
 ) -WindowStyle Normal
@@ -56,6 +57,7 @@ Ok "API terminal launched"
 Step "Starting frontend  →  http://localhost:5173"
 Start-Process powershell -ArgumentList @(
     "-NoExit",
+    "-ExecutionPolicy", "Bypass",
     "-Command",
     "Set-Location '$UI_DIR'; Write-Host 'Frontend starting...' -ForegroundColor Cyan; npm run dev"
 ) -WindowStyle Normal
