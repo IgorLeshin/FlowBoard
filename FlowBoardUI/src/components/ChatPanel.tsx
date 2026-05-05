@@ -14,7 +14,8 @@ type SpeechRecognitionInstance = {
 };
 
 type SpeechRecognitionEvent = {
-  results: { [i: number]: { [j: number]: { transcript: string } } };
+  resultIndex: number;
+  results: { [i: number]: { isFinal: boolean; [j: number]: { transcript: string } } };
 };
 
 const getSpeechRecognition = (): (new () => SpeechRecognitionInstance) | null =>
@@ -53,9 +54,11 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
   const [isRecording, setIsRecording] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const shouldRecordRef = useRef(false);
 
   const toggleMic = () => {
     if (isRecording) {
+      shouldRecordRef.current = false;
       recognitionRef.current?.stop();
       setIsRecording(false);
       return;
@@ -67,16 +70,30 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     const recognition = new SR();
     recognition.lang = "ru-RU";
     recognition.interimResults = false;
-    recognition.continuous = false;
+    recognition.continuous = true;
 
     recognition.onresult = (e) => {
-      const transcript = e.results[0][0].transcript;
-      setInput((prev) => (prev ? prev + " " + transcript : transcript));
+      for (let i = e.resultIndex; i < Object.keys(e.results).length; i++) {
+        if (e.results[i].isFinal) {
+          const transcript = e.results[i][0].transcript;
+          setInput((prev) => (prev ? prev + " " + transcript : transcript));
+        }
+      }
     };
-    recognition.onend = () => setIsRecording(false);
-    recognition.onerror = () => setIsRecording(false);
+    recognition.onend = () => {
+      if (shouldRecordRef.current) {
+        try { recognition.start(); } catch { /* already started */ }
+      } else {
+        setIsRecording(false);
+      }
+    };
+    recognition.onerror = () => {
+      shouldRecordRef.current = false;
+      setIsRecording(false);
+    };
 
     recognitionRef.current = recognition;
+    shouldRecordRef.current = true;
     recognition.start();
     setIsRecording(true);
   };
@@ -152,7 +169,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
   };
 
   return (
-    <div className="flex flex-col w-96 border-l border-gray-200 bg-white h-full">
+    <div className="flex flex-col bg-white h-full">
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
         <h2 className="font-semibold text-gray-800 text-sm">AI Чат</h2>
         <button
@@ -227,14 +244,19 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
       </div>
 
       <div className="border-t border-gray-200 p-3 flex gap-2">
-        <input
-          type="text"
+        <textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSend()}
-          placeholder={isRecording ? "Слушаю…" : "Напишите команду…"}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && e.shiftKey) {
+              e.preventDefault();
+              handleSend();
+            }
+          }}
+          placeholder={isRecording ? "Слушаю…" : "Напишите команду… (Shift+Enter — отправить)"}
           disabled={loading}
-          className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-50"
+          rows={2}
+          className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-50 resize-none"
         />
         {micSupported && (
           <button

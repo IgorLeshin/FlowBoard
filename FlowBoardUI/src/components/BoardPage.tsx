@@ -7,10 +7,9 @@ import { createBoardConnection } from "../api/signalr";
 import { KanbanColumn } from "./KanbanColumn";
 import { CreateTaskModal } from "./CreateTaskModal";
 import { EditTaskModal } from "./EditTaskModal";
-import { SummarizeBoardModal } from "./SummarizeBoardModal";
-import { ChatPanel } from "./ChatPanel";
 import { TaskCard } from "./TaskCard";
 import { UndoToastStack } from "./UndoToastStack";
+import { AIToolsPanel } from "./AIToolsPanel";
 import type { PendingDeletion } from "./UndoToastStack";
 
 const BOARD_ID = 1;
@@ -23,8 +22,6 @@ export function BoardPage() {
 
   const [createColumnId, setCreateColumnId] = useState<number | null>(null);
   const [editTask, setEditTask] = useState<Task | null>(null);
-  const [summaryOpen, setSummaryOpen] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [pendingDeletions, setPendingDeletions] = useState<Map<number, PendingDeletion>>(new Map());
 
@@ -206,24 +203,6 @@ export function BoardPage() {
           <span className="text-white text-xs font-bold">F</span>
         </div>
         <h1 className="text-lg font-semibold text-gray-800">{board.name}</h1>
-        <div className="ml-auto flex gap-2">
-          <button
-            onClick={() => setChatOpen((v) => !v)}
-            className={`px-4 py-2 text-sm rounded-lg transition-colors ${
-              chatOpen
-                ? "bg-blue-600 text-white hover:bg-blue-700"
-                : "bg-blue-500 text-white hover:bg-blue-600"
-            }`}
-          >
-            AI Чат
-          </button>
-          <button
-            onClick={() => setSummaryOpen(true)}
-            className="px-4 py-2 text-sm bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-colors"
-          >
-            Сводка доски
-          </button>
-        </div>
       </header>
 
       <div className="flex flex-1 overflow-hidden">
@@ -253,13 +232,6 @@ export function BoardPage() {
           </DragOverlay>
         </DndContext>
 
-        {chatOpen && (
-          <ChatPanel
-            boardId={BOARD_ID}
-            onClose={() => setChatOpen(false)}
-            onBoardChanged={loadBoard}
-          />
-        )}
       </div>
 
       {createColumnId !== null && (
@@ -278,12 +250,7 @@ export function BoardPage() {
         />
       )}
 
-      {summaryOpen && (
-        <SummarizeBoardModal
-          boardId={BOARD_ID}
-          onClose={() => setSummaryOpen(false)}
-        />
-      )}
+      <AIToolsPanel boardId={BOARD_ID} onBoardChanged={loadBoard} />
 
       <UndoToastStack
         pendingDeletions={pendingDeletions}
