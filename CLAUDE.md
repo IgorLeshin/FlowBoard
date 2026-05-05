@@ -9,8 +9,11 @@ s:\FlowBoard\
 ├── FlowBoardAPI\        ← .NET 8 solution (open in Visual Studio)
 │   └── FlowBoardAPI\   ← project folder (.csproj lives here)
 ├── FlowBoardUI\         ← Vite + React + TypeScript frontend
-├── docker-compose.yml   ← 3-service Docker Compose setup (db, api, frontend)
-└── REQUIREMENTS.md      ← Full product spec v1.5 (source of truth for all features)
+├── docs\
+│   ├── REQUIREMENTS.md  ← Full product spec v1.5 (source of truth for all features)
+│   └── ideas\
+│       └── ai-features.md  ← AI feature ideation notes
+└── docker-compose.yml   ← 3-service Docker Compose setup (db, api, frontend)
 ```
 
 ## Commands
@@ -79,7 +82,8 @@ Features/
 ├── Boards/
 │   ├── GetBoard/           ← GetBoardQuery + Handler (queries AppDbContext directly)
 │   ├── ReorderColumns/     ← ReorderColumnsCommand + Handler (int[] columnIds)
-│   └── SummarizeBoard/     ← SummarizeBoardQuery + Handler + BoardSummaryDto
+│   ├── SummarizeBoard/     ← SummarizeBoardQuery + Handler + BoardSummaryDto
+│   └── Chat/               ← ChatCommand + Handler + ChatDto (Claude tool use)
 ├── Columns/
 │   ├── CreateColumn/       ← CreateColumnCommand + Handler
 │   ├── UpdateColumn/       ← UpdateColumnCommand + Handler
@@ -95,6 +99,15 @@ Features/
 
 `SummarizeBoardQueryHandler` loads the full board with columns and tasks, builds a plain-text representation, and calls Claude Haiku (`AnthropicModels.Claude45Haiku`) via `Anthropic.SDK` to generate a daily-standup-style summary in Russian. Returns `BoardSummaryDto { string Summary }`. The `AnthropicClient` is registered as a singleton; the API key must be set in `Anthropic:ApiKey` — use [User Secrets](https://learn.microsoft.com/en-us/aspnet/core/security/app-secrets) for local dev (`dotnet user-secrets set "Anthropic:ApiKey" "<key>"`).
 
+#### AI Chat (`POST /api/boards/{id}/chat`)
+
+`ChatCommandHandler` implements a multi-turn tool-use loop with Claude Haiku. On each request it loads the current board state as context and exposes three tools to the model:
+- **`create_task`** — immediately creates a task (title, description, priority, columnId)
+- **`get_board_summary`** — returns the board in daily-standup format
+- **`propose_subtasks`** — returns a list of subtasks for user confirmation (no side effects)
+
+The handler loops until `StopReason != "tool_use"`, executing each tool call and feeding results back. Returns `ChatDto { string Message, List<ProposedTaskDto>? ProposedTasks }`. `ProposedTaskDto` carries title, description, priority, and columnId — the frontend lets the user accept them before they are created.
+
 ### Frontend — single-page, no router
 
 `App.tsx` renders `<BoardPage />` directly. No React Router, no global state library — `BoardPage` owns all state via `useState`.
@@ -104,10 +117,12 @@ Key patterns:
 - **Undo delete (5-second grace period)**: deleting a task removes it from local state immediately but delays the actual API call by 5 seconds. During that window, the user can undo. The task is never sent to the server until the timer expires, so undo simply cancels the timer and reloads the board. State is tracked via `pendingDeletions: Map<number, PendingDeletion>`, `pendingIdsRef: Set<number>`, and `pendingTimersRef: Map<number, ReturnType<typeof setTimeout>>`. `UndoToastStack` renders stacked toasts with a CSS-animated countdown progress bar.
 - **Real-time updates**: `BoardPage` connects to the SignalR hub on mount via `createBoardConnection()`, joins group `board-1`, and reloads board state when a `BoardUpdated` event arrives — reload is skipped while a drag is in progress to avoid race conditions
 - **Drag & drop**: `DndContext` wraps the board; `useDraggable` on `TaskCard` (id = `task-{id}`, full task object in `data`); `useDroppable` on `KanbanColumn` (id = `column-{id}`). `DragOverlay` renders a rotated ghost card while dragging. Uses `@dnd-kit/core` and `@dnd-kit/sortable`
-- `src/api/client.ts` — single Axios instance; `baseURL` is `VITE_API_URL` env var (falls back to `""` = same origin, works in Docker/prod); all API functions live here, including `reorderColumns()` and `getBoardSummary()`
+- `src/api/client.ts` — single Axios instance; `baseURL` is `VITE_API_URL` env var (falls back to `""` = same origin, works in Docker/prod); all API functions live here, including `reorderColumns()`, `getBoardSummary()`, and `sendChatMessage()`
 - `src/api/signalr.ts` — factory that creates a `HubConnection` to `/hubs/board` with `withAutomaticReconnect()`
 - `src/types/index.ts` — shared TypeScript interfaces; `Priority` is a string union matching the backend enum names
-- `src/components/` — `BoardPage`, `KanbanColumn`, `TaskCard`, `CreateTaskModal`, `EditTaskModal`, `UndoToastStack`, `SummarizeBoardModal`
+- `src/components/` — `BoardPage`, `KanbanColumn`, `TaskCard`, `CreateTaskModal`, `EditTaskModal`, `UndoToastStack`, `SummarizeBoardModal`, `ChatPanel`
+
+**ChatPanel** is a 550 px right sidebar toggled by an "AI Чат" button in the `BoardPage` header. It sends messages to `POST /api/boards/{id}/chat`, renders the conversation history (blue user bubbles, gray AI bubbles), shows a "Думаю…" loading state, and displays proposed tasks with priority badges and a "Create tasks (N)" button. On any board-mutating action it calls `onBoardChanged` to reload the board.
 
 ### Database
 
@@ -125,4 +140,4 @@ Connect in SSMS or VS SQL Server Object Explorer with server name `(localdb)\mss
 - Board ID is hardcoded as `1` in the frontend — no auth, no multi-user, no multi-board yet
 - `VITE_API_URL` must be set in `.env` or Docker env for non-localhost deployments; empty string = same origin (correct for Docker Compose where nginx proxies the API)
 - Anthropic API key is **never** committed — set via User Secrets locally (`Anthropic:ApiKey`) or as an env var / Docker secret in other environments
-- REQUIREMENTS.md v1.5 describes a much larger future scope (auth, teams, roles, comments, multiple boards) — do not implement features beyond the current phase without explicit instruction
+- `docs/REQUIREMENTS.md` v1.5 describes a much larger future scope (auth, teams, roles, comments, multiple boards) — do not implement features beyond the current phase without explicit instruction
