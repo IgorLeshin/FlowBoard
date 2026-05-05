@@ -120,9 +120,11 @@ Key patterns:
 - `src/api/client.ts` — single Axios instance; `baseURL` is `VITE_API_URL` env var (falls back to `""` = same origin, works in Docker/prod); all API functions live here, including `reorderColumns()`, `getBoardSummary()`, and `sendChatMessage()`
 - `src/api/signalr.ts` — factory that creates a `HubConnection` to `/hubs/board` with `withAutomaticReconnect()`
 - `src/types/index.ts` — shared TypeScript interfaces; `Priority` is a string union matching the backend enum names
-- `src/components/` — `BoardPage`, `KanbanColumn`, `TaskCard`, `CreateTaskModal`, `EditTaskModal`, `UndoToastStack`, `SummarizeBoardModal`, `ChatPanel`
+- `src/components/` — `BoardPage`, `KanbanColumn`, `TaskCard`, `CreateTaskModal`, `EditTaskModal`, `UndoToastStack`, `SummarizeBoardModal`, `ChatPanel`, `AIToolsPanel`
 
-**ChatPanel** is a 550 px right sidebar toggled by an "AI Чат" button in the `BoardPage` header. It sends messages to `POST /api/boards/{id}/chat`, renders the conversation history (blue user bubbles, gray AI bubbles), shows a "Думаю…" loading state, and displays proposed tasks with priority badges and a "Create tasks (N)" button. On any board-mutating action it calls `onBoardChanged` to reload the board.
+**AIToolsPanel** is a fixed bottom-right floating widget (LinkedIn-style, `w-96`) rendered directly by `BoardPage`. It has two parts: a **toggle bar** at the bottom (always visible) with a "Сводка" button that opens `SummarizeBoardModal`, and an **expandable ChatPanel** above it that slides open/closed. The panel height is user-resizable via a drag handle at the top edge (default 740 px, min 240 px).
+
+**ChatPanel** is hosted inside `AIToolsPanel` and sends messages to `POST /api/boards/{id}/chat`. It renders conversation history (blue user bubbles, gray AI bubbles), shows a "Думаю…" loading state, and displays proposed tasks with priority badges and a "Создать задачи (N)" button. Includes **voice input** via the Web Speech API (`ru-RU`, continuous mode) — a mic button toggles recording; interim transcripts are appended to the input field. Send shortcut is Shift+Enter. On any board-mutating action it calls `onBoardChanged` to reload the board.
 
 ### Database
 
