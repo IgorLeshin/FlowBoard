@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { sendChatMessage, createTask } from "../api/client";
-import type { ProposedTask } from "../api/client";
+import { sendChatMessage, createTask, deleteTask } from "../api/client";
+import type { ProposedTask, ProposedDeletion } from "../api/client";
 
 type SpeechRecognitionInstance = {
   lang: string;
@@ -26,6 +26,7 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   proposedTasks?: ProposedTask[];
+  proposedDeletion?: ProposedDeletion;
 }
 
 interface Props {
@@ -51,6 +52,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [creatingFor, setCreatingFor] = useState<number | null>(null);
+  const [deletingFor, setDeletingFor] = useState<number | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -117,9 +119,14 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
       const response = await sendChatMessage(boardId, text);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", text: response.message, proposedTasks: response.proposedTasks },
+        {
+          role: "assistant",
+          text: response.message,
+          proposedTasks: response.proposedTasks,
+          proposedDeletion: response.proposedDeletion,
+        },
       ]);
-      if (!response.proposedTasks?.length) {
+      if (!response.proposedTasks?.length && !response.proposedDeletion) {
         onBoardChanged();
       }
     } catch {
@@ -151,6 +158,29 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
       );
     } finally {
       setCreatingFor(null);
+    }
+  };
+
+  const handleConfirmDeletion = async (msgIndex: number, deletion: ProposedDeletion) => {
+    setDeletingFor(msgIndex);
+    try {
+      await deleteTask(deletion.taskId);
+      setMessages((prev) =>
+        prev.map((m, i) =>
+          i === msgIndex
+            ? { ...m, proposedDeletion: undefined, text: m.text + `\n\n✓ Задача «${deletion.taskTitle}» удалена.` }
+            : m
+        )
+      );
+      onBoardChanged();
+    } catch {
+      setMessages((prev) =>
+        prev.map((m, i) =>
+          i === msgIndex ? { ...m, text: m.text + "\n\nОшибка при удалении задачи." } : m
+        )
+      );
+    } finally {
+      setDeletingFor(null);
     }
   };
 
@@ -227,6 +257,22 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
                     className="w-full px-3 py-1.5 text-xs bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-50 transition-colors"
                   >
                     {creatingFor === i ? "Создание…" : `Создать задачи (${msg.proposedTasks.length})`}
+                  </button>
+                </div>
+              )}
+
+              {msg.proposedDeletion && (
+                <div className="mt-3 border-t border-gray-200 pt-3">
+                  <p className="text-xs text-gray-500 mb-2 font-medium">Предлагаемое действие:</p>
+                  <p className="text-sm text-gray-800 mb-3">
+                    Удалить задачу: <strong>{msg.proposedDeletion.taskTitle}</strong>
+                  </p>
+                  <button
+                    onClick={() => handleConfirmDeletion(i, msg.proposedDeletion!)}
+                    disabled={deletingFor === i}
+                    className="w-full px-3 py-1.5 text-xs bg-red-500 text-white rounded-lg hover:bg-red-600 disabled:opacity-50 transition-colors"
+                  >
+                    {deletingFor === i ? "Удаление…" : "Удалить задачу"}
                   </button>
                 </div>
               )}

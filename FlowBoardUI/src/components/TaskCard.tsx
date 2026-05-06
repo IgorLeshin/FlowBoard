@@ -63,12 +63,13 @@ export function TaskCard({ task, onEdit, onDelete }: Props) {
           {task.description}
         </p>
       )}
-      <div className="mt-2">
+      <div className="mt-2 flex items-center justify-between">
         <span
           className={`text-xs px-2 py-0.5 rounded-full font-medium ${priorityColors[task.priority]}`}
         >
           {task.priority}
         </span>
+        <span className="text-xs text-gray-400 font-mono">#{task.id}</span>
       </div>
     </div>
   );

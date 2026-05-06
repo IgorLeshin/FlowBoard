@@ -7,6 +7,9 @@ using Anthropic.SDK.Messaging;
 using FlowBoardAPI.Data;
 using FlowBoardAPI.Features.Boards.SummarizeBoard;
 using FlowBoardAPI.Features.Tasks.CreateTask;
+using FlowBoardAPI.Features.Tasks.DeleteTask;
+using FlowBoardAPI.Features.Tasks.MoveTask;
+using FlowBoardAPI.Features.Tasks.UpdateTask;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -45,6 +48,7 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
 
         var tools = BuildTools();
         List<ProposedTaskDto>? proposedTasks = null;
+        ProposedDeletionDto? proposedDeletion = null;
 
         var messages = new List<Message>
         {
@@ -82,6 +86,9 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
                     "create_task" => await ExecuteCreateTask(toolUse, firstColumnId, cancellationToken),
                     "get_board_summary" => await ExecuteGetBoardSummary(request.BoardId, cancellationToken),
                     "propose_subtasks" => ExecuteProposeSubtasks(toolUse, firstColumnId, out proposedTasks),
+                    "update_task" => await ExecuteUpdateTask(toolUse, cancellationToken),
+                    "move_task" => await ExecuteMoveTask(toolUse, cancellationToken),
+                    "propose_task_deletion" => ExecuteProposeDeletion(toolUse, out proposedDeletion),
                     _ => $"Неизвестный инструмент: {toolUse.Name}"
                 };
 
@@ -95,7 +102,7 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
             messages.Add(new Message { Role = RoleType.User, Content = toolResults });
         }
 
-        return new ChatDto(finalMessage, proposedTasks);
+        return new ChatDto(finalMessage, proposedTasks, proposedDeletion);
     }
 
     private async Task<string> ExecuteCreateTask(ToolUseContent toolUse, int defaultColumnId, CancellationToken ct)
@@ -116,6 +123,51 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
     {
         var result = await mediator.Send(new SummarizeBoardQuery(boardId), ct);
         return result?.Summary ?? "Не удалось получить сводку";
+    }
+
+    private async Task<string> ExecuteUpdateTask(ToolUseContent toolUse, CancellationToken ct)
+    {
+        var input = toolUse.Input;
+        if (!int.TryParse(input?["taskId"]?.ToString(), out var taskId))
+            return "Ошибка: не указан taskId";
+
+        var task = await db.Tasks.FindAsync(taskId);
+        if (task is null) return $"Ошибка: задача с id={taskId} не найдена";
+
+        var title       = input?["title"]?.GetValue<string>() ?? task.Title;
+        var description = input?["description"]?.GetValue<string>() ?? task.Description;
+        var priority    = input?["priority"]?.GetValue<string>() ?? task.Priority.ToString();
+
+        var result = await mediator.Send(new UpdateTaskCommand(title, description, priority, taskId), ct);
+        return result is null
+            ? $"Ошибка: не удалось обновить задачу id={taskId}"
+            : $"Задача обновлена: \"{result.Title}\"";
+    }
+
+    private async Task<string> ExecuteMoveTask(ToolUseContent toolUse, CancellationToken ct)
+    {
+        var input = toolUse.Input;
+        if (!int.TryParse(input?["taskId"]?.ToString(), out var taskId))
+            return "Ошибка: не указан taskId";
+        if (!int.TryParse(input?["targetColumnId"]?.ToString(), out var targetColumnId))
+            return "Ошибка: не указан targetColumnId";
+
+        var result = await mediator.Send(new MoveTaskCommand(targetColumnId, taskId), ct);
+        return result is null
+            ? $"Ошибка: задача {taskId} или колонка {targetColumnId} не найдена"
+            : $"Задача \"{result.Title}\" перемещена в колонку {result.ColumnId}";
+    }
+
+    private static string ExecuteProposeDeletion(ToolUseContent toolUse, out ProposedDeletionDto? proposed)
+    {
+        proposed = null;
+        var input = toolUse.Input;
+        if (!int.TryParse(input?["taskId"]?.ToString(), out var taskId))
+            return "Ошибка: не указан taskId";
+
+        var taskTitle = input?["taskTitle"]?.GetValue<string>() ?? $"задача {taskId}";
+        proposed = new ProposedDeletionDto(taskId, taskTitle);
+        return $"Предложено удаление задачи \"{taskTitle}\" для подтверждения пользователем";
     }
 
     private static string ExecuteProposeSubtasks(ToolUseContent toolUse, int defaultColumnId, out List<ProposedTaskDto>? proposed)
@@ -160,6 +212,44 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
                 {
                     type = "object",
                     properties = new { }
+                })!),
+
+            new Function("update_task", "Обновляет существующую задачу (название, описание или приоритет). Можно указать только изменяемые поля.",
+                JsonSerializer.SerializeToNode(new
+                {
+                    type = "object",
+                    properties = new
+                    {
+                        taskId      = new { type = "integer", description = "ID задачи" },
+                        title       = new { type = "string",  description = "Новое название (опционально)" },
+                        description = new { type = "string",  description = "Новое описание (опционально)" },
+                        priority    = new { type = "string",  description = "Новый приоритет", @enum = new[] { "Low", "Medium", "High", "Critical" } }
+                    },
+                    required = new[] { "taskId" }
+                })!),
+
+            new Function("move_task", "Перемещает задачу в другую колонку",
+                JsonSerializer.SerializeToNode(new
+                {
+                    type = "object",
+                    properties = new
+                    {
+                        taskId         = new { type = "integer", description = "ID задачи для перемещения" },
+                        targetColumnId = new { type = "integer", description = "ID целевой колонки" }
+                    },
+                    required = new[] { "taskId", "targetColumnId" }
+                })!),
+
+            new Function("propose_task_deletion", "Предлагает пользователю удалить задачу (задача не удаляется до подтверждения)",
+                JsonSerializer.SerializeToNode(new
+                {
+                    type = "object",
+                    properties = new
+                    {
+                        taskId    = new { type = "integer", description = "ID задачи для удаления" },
+                        taskTitle = new { type = "string",  description = "Название задачи (для отображения)" }
+                    },
+                    required = new[] { "taskId", "taskTitle" }
                 })!),
 
             new Function("propose_subtasks", "Предлагает пользователю список подзадач для подтверждения (задачи не создаются, пока пользователь не нажмёт «Создать»)",

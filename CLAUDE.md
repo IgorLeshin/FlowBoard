@@ -101,12 +101,15 @@ Features/
 
 #### AI Chat (`POST /api/boards/{id}/chat`)
 
-`ChatCommandHandler` implements a multi-turn tool-use loop with Claude Haiku. On each request it loads the current board state as context and exposes three tools to the model:
+`ChatCommandHandler` implements a multi-turn tool-use loop with Claude Haiku. On each request it loads the current board state as context (columns and up to 20 tasks, each with their ID) and exposes six tools to the model:
 - **`create_task`** — immediately creates a task (title, description, priority, columnId)
 - **`get_board_summary`** — returns the board in daily-standup format
 - **`propose_subtasks`** — returns a list of subtasks for user confirmation (no side effects)
+- **`update_task`** — immediately updates an existing task's title, description, and/or priority by taskId; loads current values and merges, so only provided fields change
+- **`move_task`** — immediately moves a task to a different column by taskId + targetColumnId
+- **`propose_task_deletion`** — returns a proposed deletion for user confirmation (no side effects)
 
-The handler loops until `StopReason != "tool_use"`, executing each tool call and feeding results back. Returns `ChatDto { string Message, List<ProposedTaskDto>? ProposedTasks }`. `ProposedTaskDto` carries title, description, priority, and columnId — the frontend lets the user accept them before they are created.
+The handler loops until `StopReason != "tool_use"`, executing each tool call and feeding results back. Returns `ChatDto { string Message, List<ProposedTaskDto>? ProposedTasks, ProposedDeletionDto? ProposedDeletion }`. `ProposedTaskDto` carries title, description, priority, and columnId; `ProposedDeletionDto` carries taskId and taskTitle — both require explicit user confirmation before the action is executed.
 
 ### Frontend — single-page, no router
 
@@ -121,10 +124,16 @@ Key patterns:
 - `src/api/signalr.ts` — factory that creates a `HubConnection` to `/hubs/board` with `withAutomaticReconnect()`
 - `src/types/index.ts` — shared TypeScript interfaces; `Priority` is a string union matching the backend enum names
 - `src/components/` — `BoardPage`, `KanbanColumn`, `TaskCard`, `CreateTaskModal`, `EditTaskModal`, `UndoToastStack`, `SummarizeBoardModal`, `ChatPanel`, `AIToolsPanel`
+- **TaskCard** displays `#id` (monospace gray) in the bottom-right corner of each card alongside the priority badge — allows users to reference tasks by number in the AI chat
 
 **AIToolsPanel** is a fixed bottom-right floating widget (LinkedIn-style, `w-96`) rendered directly by `BoardPage`. It has two parts: a **toggle bar** at the bottom (always visible) with a "Сводка" button that opens `SummarizeBoardModal`, and an **expandable ChatPanel** above it that slides open/closed. The panel height is user-resizable via a drag handle at the top edge (default 740 px, min 240 px).
 
-**ChatPanel** is hosted inside `AIToolsPanel` and sends messages to `POST /api/boards/{id}/chat`. It renders conversation history (blue user bubbles, gray AI bubbles), shows a "Думаю…" loading state, and displays proposed tasks with priority badges and a "Создать задачи (N)" button. Includes **voice input** via the Web Speech API (`ru-RU`, continuous mode) — a mic button toggles recording; interim transcripts are appended to the input field. Send shortcut is Shift+Enter. On any board-mutating action it calls `onBoardChanged` to reload the board.
+**ChatPanel** is hosted inside `AIToolsPanel` and sends messages to `POST /api/boards/{id}/chat`. It renders conversation history (blue user bubbles, gray AI bubbles), shows a "Думаю…" loading state, and displays:
+- **Proposed tasks** — priority badges list + blue "Создать задачи (N)" button; on confirm calls `createTask()` for each in parallel
+- **Proposed deletion** — task title + red "Удалить задачу" button; on confirm calls `deleteTask(taskId)`
+- **`onBoardChanged`** is suppressed while a confirmation card is pending (fired only after the user acts, or immediately after tools with no pending confirmation)
+
+Includes **voice input** via the Web Speech API (`ru-RU`, continuous mode) — a mic button toggles recording; interim transcripts are appended to the input field. Send shortcut is Shift+Enter.
 
 ### Database
 

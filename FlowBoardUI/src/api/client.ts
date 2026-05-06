@@ -55,9 +55,15 @@ export interface ProposedTask {
   columnId: number;
 }
 
+export interface ProposedDeletion {
+  taskId: number;
+  taskTitle: string;
+}
+
 export interface ChatResponse {
   message: string;
   proposedTasks?: ProposedTask[];
+  proposedDeletion?: ProposedDeletion;
 }
 
 export const sendChatMessage = (boardId: number, message: string): Promise<ChatResponse> =>
