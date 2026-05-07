@@ -27,7 +27,7 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
             MaxTokens = 1024,
             System =
             [
-                new SystemMessage("Ты ассистент по управлению проектами. Отвечай только на русском языке. Будь краток и конкретен.")
+                new SystemMessage("You are a project management assistant. Respond only in English. Be concise and specific.")
             ],
             Messages =
             [
@@ -44,9 +44,9 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
     private static string BuildBoardText(Models.Board board)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Проанализируй Kanban-доску и напиши сводку в стиле daily standup.");
+        sb.AppendLine("Analyze the Kanban board and write a daily-standup-style summary.");
         sb.AppendLine();
-        sb.AppendLine($"Доска: {board.Name}");
+        sb.AppendLine($"Board: {board.Name}");
         sb.AppendLine();
 
         foreach (var column in board.Columns)
@@ -56,11 +56,11 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
                 .ThenByDescending(t => t.CreatedAt)
                 .ToList();
 
-            sb.AppendLine($"=== {column.Name} ({tasks.Count} задач) ===");
+            sb.AppendLine($"=== {column.Name} ({tasks.Count} task(s)) ===");
 
             if (tasks.Count == 0)
             {
-                sb.AppendLine("  (пусто)");
+                sb.AppendLine("  (empty)");
             }
             else
             {
@@ -75,11 +75,11 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
             sb.AppendLine();
         }
 
-        sb.AppendLine("Напиши ответ в виде трёх разделов:");
-        sb.AppendLine("**Общий статус** — одно предложение о состоянии проекта.");
-        sb.AppendLine("**В работе** — что сейчас делается.");
-        sb.AppendLine("**Что дальше** — приоритетные задачи из очереди.");
-        sb.AppendLine("Если есть проблемы (много критичных задач, колонки пустые или перегружены) — упомяни. 2-3 предложения на раздел.");
+        sb.AppendLine("Write the response in three sections:");
+        sb.AppendLine("**Overall status** — one sentence about the project state.");
+        sb.AppendLine("**In progress** — what is currently being worked on.");
+        sb.AppendLine("**Up next** — priority tasks from the queue.");
+        sb.AppendLine("If there are issues (many critical tasks, empty or overloaded columns) — mention them. 2-3 sentences per section.");
 
         return sb.ToString();
     }

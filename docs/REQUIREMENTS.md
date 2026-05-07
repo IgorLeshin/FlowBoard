@@ -1,306 +1,306 @@
-# FlowBoard — Техническое задание
+# FlowBoard — Technical Specification
 
-> Версия: 1.5  
-> Дата: 2026-04-26
-
----
-
-## 1. Цель системы
-
-Веб-приложение для управления задачами в формате Kanban-доски с поддержкой совместной работы в реальном времени.
+> Version: 1.5  
+> Date: 2026-04-26
 
 ---
 
-## 2. Пользователи и роли
+## 1. System Goal
 
-### Глобальные роли
+A web application for task management in a Kanban board format with real-time collaboration support.
 
-| Роль | Описание |
+---
+
+## 2. Users and Roles
+
+### Global Roles
+
+| Role | Description |
 |---|---|
-| **Admin** | Абсолютный полный контроль: создание/деактивация пользователей, команд, досок, задач, управление ролями |
-| **User** | Зарегистрированный пользователь без глобальных привилегий; права внутри команды определяются командной ролью |
+| **Admin** | Absolute full control: creating/deactivating users, teams, boards, tasks, and managing roles |
+| **User** | A registered user with no global privileges; rights within a team are determined by the team role |
 
-> Самостоятельная регистрация отсутствует — пользователей создаёт только Admin.
+> Self-registration is not available — only the Admin creates users.
 
-> Admin является **глобальной** ролью и **не входит ни в одну команду**. Роль Admin **неизменна** — её нельзя сменить на другую командную роль. Admin **не может быть деактивирован**.
+> Admin is a **global** role and **does not belong to any team**. The Admin role is **immutable** — it cannot be changed to another team role. Admin **cannot be deactivated**.
 
-### Командные роли (per-team)
+### Team Roles (per-team)
 
-| Роль | Описание |
+| Role | Description |
 |---|---|
-| **Team Admin** | Полный контроль над всеми досками и задачами в своей команде: создание/удаление досок, управление задачами, управление составом команды. В команде может быть несколько Team Admin |
-| **Board Admin** | Полный контроль только над досками, которыми он владеет. В команде может быть несколько Board Admin |
-| **Member** | Базовый участник команды — может работать с задачами на досках, к которым ему назначен доступ |
+| **Team Admin** | Full control over all boards and tasks in their team: creating/deleting boards, managing tasks, managing team membership. A team can have multiple Team Admins |
+| **Board Admin** | Full control only over boards they own. A team can have multiple Board Admins |
+| **Member** | Basic team member — can work with tasks on boards they have been assigned access to |
 
-> Один пользователь может состоять в нескольких командах с разными ролями (например, Team Admin в одной и Member в другой).
+> A single user can belong to multiple teams with different roles (e.g., Team Admin in one team and Member in another).
 
-> Командные роли (Member, Board Admin, Team Admin) могут быть изменены. Назначение и снятие роли **Team Admin** доступно только **Admin** — Team Admin не вправе изменять роль другого Team Admin.
-> Роль **Board Admin назначается явно** Admin или Team Admin при добавлении пользователя в команду. Board Admin может существовать в команде без единой доски — в этом случае он видит пустой список досок и может создать новую доску, автоматически став её владельцем.
-> Team Admin может одновременно являться владельцем (Board Admin) конкретных досок.
+> Team roles (Member, Board Admin, Team Admin) can be changed. Assigning and removing the **Team Admin** role is only available to **Admin** — a Team Admin cannot change another Team Admin's role.
+> The **Board Admin role is assigned explicitly** by Admin or Team Admin when adding a user to a team. A Board Admin can exist in a team without any boards — in that case they see an empty board list and can create a new board, automatically becoming its owner.
+> A Team Admin can simultaneously be the owner (Board Admin) of specific boards.
 
-### Деактивация пользователей
+### User Deactivation
 
-- Удаление пользователей **не реализуется** — Admin может только **деактивировать** пользователя.
-- Деактивированный пользователь не может войти в систему; его активные токены аннулируются.
-- Задачи деактивированного пользователя **не удаляются**. Администраторы (Admin, Team Admin, Board Admin) должны самостоятельно решить: переназначить исполнителя или удалить задачи.
-- Деактивированные пользователи **остаются в поле исполнителей** задач, но на UI отображаются с пометкой **«деактивирован»** (зачёркнутое имя или специальная иконка).
-- Пользователи, удалённые из команды, также остаются в поле исполнителей задач, но отображаются с отдельной пометкой **«больше не является участником команды»**. Эти две пометки визуально различаются.
+- Deleting users is **not implemented** — Admin can only **deactivate** a user.
+- A deactivated user cannot log in; their active tokens are revoked.
+- Tasks of a deactivated user **are not deleted**. Administrators (Admin, Team Admin, Board Admin) must decide independently: reassign the assignee or delete the tasks.
+- Deactivated users **remain in the assignee field** of tasks but are displayed in the UI with a **"deactivated"** label (strikethrough name or a special icon).
+- Users removed from a team also remain in the assignee field of tasks but are displayed with a separate **"no longer a team member"** label. These two labels are visually distinct.
 
-### Владение досками (Board Admin)
+### Board Ownership (Board Admin)
 
-- Board Admin **владеет** досками, которые он сам создал.
-- **Team Admin**, создавший доску, автоматически становится её **Board Admin** (владельцем) и может переназначить доску другому Board Admin.
-- **Admin**, создавший доску, **не становится Board Admin** (Admin не входит ни в одну команду); доска остаётся без Board Admin до явного назначения.
-- Admin или Team Admin могут **назначить** существующую доску под управление конкретного Board Admin.
-- Если у доски нет Board Admin — ею управляют только Team Admin и Admin.
-- Если Board Admin удалён из команды, его доски остаются **без Board Admin** (осиротевшими); Team Admin или Admin могут назначить нового Board Admin.
-- Если Board Admin переназначен с доски (теряет владение ею, но остаётся в команде), он продолжает видеть эту доску **как обычный Member** при наличии доступа к ней; если доступа нет — доска ему не видна.
+- A Board Admin **owns** the boards they created.
+- A **Team Admin** who creates a board automatically becomes its **Board Admin** (owner) and can reassign the board to another Board Admin.
+- An **Admin** who creates a board **does not become a Board Admin** (Admin does not belong to any team); the board remains without a Board Admin until one is explicitly assigned.
+- Admin or Team Admin can **assign** an existing board to a specific Board Admin.
+- If a board has no Board Admin, it is managed only by Team Admins and Admin.
+- If a Board Admin is removed from a team, their boards become **ownerless** (orphaned); Team Admin or Admin can assign a new Board Admin.
+- If a Board Admin is reassigned away from a board (loses ownership but remains in the team), they continue to see that board **as a regular Member** if they have access to it; if there is no access — the board is not visible to them.
 
-### Доступ Member к доскам
+### Member Access to Boards
 
-- Member видит только доски, к которым его явно назначил Admin, Team Admin или Board Admin.
+- A Member can only see boards they have been explicitly assigned to by Admin, Team Admin, or Board Admin.
 
-### Гость
-Роль гостя в данной версии **не реализуется**.
-
----
-
-## 3. Команды (Teams)
-
-- Admin создаёт команды и пользователей.
-- Команда объединяет пользователей с командными ролями.
-- Удаление команды **каскадно удаляет** все связанные доски, колонки и задачи.
-- Один пользователь может состоять в нескольких командах.
-- Доска **принадлежит одной команде**.
-- При удалении пользователя из команды его доступ ко всем доскам этой команды автоматически аннулируется. Задачи, где он является исполнителем, **не снимаются** — на UI исполнитель отображается с пометкой **«больше не является участником команды»** (отдельная от пометки деактивации).
+### Guest
+The guest role is **not implemented** in this version.
 
 ---
 
-## 4. Доски (Boards)
+## 3. Teams
 
-- Владелец доски — **команда**.
-- Одна команда может иметь много досок.
-- Независимые доски (без команды) в данной версии **не реализуются**.
+- Admin creates teams and users.
+- A team groups users with team roles.
+- Deleting a team **cascades and deletes** all associated boards, columns, and tasks.
+- A single user can belong to multiple teams.
+- A board **belongs to one team**.
+- When a user is removed from a team, their access to all boards in that team is automatically revoked. Tasks where they are the assignee **are not cleared** — in the UI the assignee is shown with a **"no longer a team member"** label (separate from the deactivation label).
 
-### Операции с досками
+---
 
-| Операция | Admin | Team Admin | Board Admin | Member |
+## 4. Boards
+
+- The **team** is the owner of a board.
+- One team can have many boards.
+- Standalone boards (without a team) are **not implemented** in this version.
+
+### Board Operations
+
+| Operation | Admin | Team Admin | Board Admin | Member |
 |---|---|---|---|---|
-| Создать доску | ✅ | ✅ (становится Board Admin доски в своей команде) | ✅ (становится владельцем) | ❌ |
-| Удалить доску | ✅ | ✅ (в своей команде) | ✅ (свои доски) | ❌ |
-| Назначить Board Admin на доску | ✅ | ✅ (в своей команде) | ❌ | ❌ |
-| Назначить Member на доску | ✅ | ✅ (в своей команде) | ✅ (свои доски) | ❌ |
-| Снять Member с доски | ✅ | ✅ (в своей команде) | ✅ (свои доски) | ❌ |
-| Просмотр списка досок | ✅ (все) | ✅ (все в своей команде) | ✅ (только свои доски) | ✅ (только назначенные) |
+| Create board | ✅ | ✅ (becomes Board Admin in their team) | ✅ (becomes owner) | ❌ |
+| Delete board | ✅ | ✅ (in their team) | ✅ (own boards) | ❌ |
+| Assign Board Admin to board | ✅ | ✅ (in their team) | ❌ | ❌ |
+| Assign Member to board | ✅ | ✅ (in their team) | ✅ (own boards) | ❌ |
+| Remove Member from board | ✅ | ✅ (in their team) | ✅ (own boards) | ❌ |
+| View board list | ✅ (all) | ✅ (all in their team) | ✅ (own boards only) | ✅ (assigned only) |
 
 ---
 
-## 5. Колонки (Columns)
+## 5. Columns
 
-- При создании доски автоматически создаются колонки по умолчанию: **To Do / In Progress / Done**.
-- Можно добавлять, удалять, переименовывать и менять порядок колонок.
-- При **создании** новой колонки API принимает желаемую позицию (1-based); все последующие колонки сдвигаются вправо. Если позиция не указана — колонка добавляется в конец.
-- Порядок колонок хранится через поле `Order` (целое число, начиная с 1).
-- При переупорядочивании колонок все значения `Order` перенумеровываются.
-- **Удаление колонки с задачами заблокировано** — перед удалением необходимо переместить или удалить все задачи в колонке.
+- When a board is created, default columns are automatically created: **To Do / In Progress / Done**.
+- Columns can be added, deleted, renamed, and reordered.
+- When **creating** a new column, the API accepts a desired position (1-based); all subsequent columns shift to the right. If no position is specified — the column is added at the end.
+- Column order is stored via the `Order` field (integer, starting at 1).
+- When reordering columns, all `Order` values are renumbered.
+- **Deleting a column with tasks is blocked** — all tasks must be moved or deleted before the column can be removed.
 
-### Операции с колонками
+### Column Operations
 
-| Операция | Admin | Team Admin | Board Admin | Member |
+| Operation | Admin | Team Admin | Board Admin | Member |
 |---|---|---|---|---|
-| Создать / удалить / переименовать / переместить колонку | ✅ | ✅ (в своей команде) | ✅ (свои доски) | ❌ |
+| Create / delete / rename / move column | ✅ | ✅ (in their team) | ✅ (own boards) | ❌ |
 
 ---
 
-## 6. Задачи (Tasks)
+## 6. Tasks
 
-### Поля задачи
-- Название
-- Описание
-- Приоритет: `Low` / `Medium` / `High` / `Critical`
-- Статус (определяется колонкой)
-- Исполнители (несколько, только из пользователей с доступом к данной доске)
-- Дата создания / обновления
+### Task Fields
+- Title
+- Description
+- Priority: `Low` / `Medium` / `High` / `Critical`
+- Status (determined by the column)
+- Assignees (multiple, only from users with access to the board)
+- Created / updated timestamps
 
-### Поведение
-- Сортировка задач внутри колонки — **по приоритету** (Critical → High → Medium → Low), при равном приоритете — **по дате создания** (новые выше), при равной дате — **по `Id`** (меньший Id выше). Ручное переупорядочивание задач **не поддерживается**.
-- Перемещение задач через drag & drop — **только внутри одной доски** (между колонками). Обновляется у всех в реальном времени через SignalR.
-- После перемещения задачи в другую колонку её позиция в новой колонке определяется **сортировкой** (приоритет + дата создания) — позиция сброса при drag & drop игнорируется.
-- Назначить исполнителя можно только из пользователей, у которых есть **доступ к данной доске** (т.е. назначенных на доску, а не просто членов команды).
+### Behavior
+- Tasks within a column are sorted **by priority** (Critical → High → Medium → Low); equal priority → **by creation date** (newer first); equal date → **by `Id`** (lower Id first). Manual task reordering is **not supported**.
+- Moving tasks via drag & drop — **within a single board only** (between columns). Updates in real time for all users via SignalR.
+- After moving a task to another column, its position in the new column is determined by **sorting** (priority + creation date) — the drop position during drag & drop is ignored.
+- An assignee can only be selected from users who have **access to the board** (i.e., assigned to the board, not just team members).
 
-### Правила назначения исполнителей
+### Assignee Rules
 
-- Любой участник доски (включая Member) может назначить или снять **любого** пользователя с доступом к данной доске в качестве исполнителя задачи.
+- Any board participant (including Member) can assign or remove **any** user with access to the board as a task assignee.
 
-### Операции с задачами
+### Task Operations
 
-| Операция | Admin | Team Admin | Board Admin | Member |
+| Operation | Admin | Team Admin | Board Admin | Member |
 |---|---|---|---|---|
-| Создать задачу | ✅ | ✅ | ✅ (свои доски) | ✅ |
-| Редактировать задачу (все поля) | ✅ | ✅ | ✅ (свои доски) | ✅ |
-| Переместить задачу | ✅ | ✅ | ✅ (свои доски) | ✅ |
-| Удалить задачу | ✅ | ✅ | ✅ (свои доски) | ❌ |
-| Назначить / снять исполнителя | ✅ | ✅ | ✅ | ✅ |
+| Create task | ✅ | ✅ | ✅ (own boards) | ✅ |
+| Edit task (all fields) | ✅ | ✅ | ✅ (own boards) | ✅ |
+| Move task | ✅ | ✅ | ✅ (own boards) | ✅ |
+| Delete task | ✅ | ✅ | ✅ (own boards) | ❌ |
+| Assign / remove assignee | ✅ | ✅ | ✅ | ✅ |
 
 ---
 
-## 7. Комментарии
+## 7. Comments
 
-- Любой участник доски может добавлять комментарии к задачам.
-- Пользователь может редактировать и удалять **свои** комментарии.
-- Admin, Team Admin, Board Admin могут удалять **чужие** комментарии на своих досках.
-- Новые комментарии появляются у всех в реальном времени через SignalR.
-- Комментарии деактивированных пользователей **не удаляются**; автор отображается с той же пометкой, что и в поле исполнителей задач.
+- Any board participant can add comments to tasks.
+- A user can edit and delete **their own** comments.
+- Admin, Team Admin, Board Admin can delete **others'** comments on their boards.
+- New comments appear for all users in real time via SignalR.
+- Comments by deactivated users **are not deleted**; the author is displayed with the same label as in the task assignee field.
 
 ---
 
 ## 8. Real-time (SignalR)
 
-SignalR использует две группы подписки:
-- **Группа доски** — пользователи, открывшие конкретную доску.
-- **Группа команды** — пользователи, находящиеся на странице списка досок команды.
+SignalR uses two subscription groups:
+- **Board group** — users who have opened a specific board.
+- **Team group** — users who are on the team's board list page.
 
-Следующие события транслируются всем пользователям, **которые в данный момент открыли доску в браузере** (подключены к SignalR-группе доски):
+The following events are broadcast to all users **who currently have the board open in their browser** (connected to the SignalR board group):
 
-| Событие |
+| Event |
 |---|
-| Задача создана |
-| Задача изменена (название, описание, приоритет, исполнитель) |
-| Задача перемещена между колонками |
-| Задача удалена |
-| Комментарий добавлен |
-| Комментарий изменён |
-| Комментарий удалён |
-| Колонка создана / переименована / удалена / перемещена |
-| Доска удалена |
+| Task created |
+| Task changed (title, description, priority, assignee) |
+| Task moved between columns |
+| Task deleted |
+| Comment added |
+| Comment changed |
+| Comment deleted |
+| Column created / renamed / deleted / moved |
+| Board deleted |
 
-### Обновления списка досок (группа команды)
+### Board List Updates (team group)
 
-Следующие события транслируются пользователям, **находящимся на странице списка досок команды** (подключены к SignalR-группе команды):
+The following events are broadcast to users **on the team's board list page** (connected to the SignalR team group):
 
-| Событие |
+| Event |
 |---|
-| Доска создана |
-| Доска удалена |
+| Board created |
+| Board deleted |
 
-### Поведение при удалении доски
+### Behavior When a Board is Deleted
 
-Если доска удаляется в то время, когда пользователи её просматривают, им отображается **уведомление** об удалении и выполняется редирект на список досок.
+If a board is deleted while users are viewing it, they are shown a **notification** of the deletion and redirected to the board list.
 
-### Деактивация пользователя и SignalR
+### User Deactivation and SignalR
 
-При деактивации пользователя сервер **принудительно разрывает** все его активные SignalR-соединения немедленно (не ожидая истечения access token).
+When a user is deactivated, the server **forcibly closes** all their active SignalR connections immediately (without waiting for the access token to expire).
 
-### Прочее
+### Other
 
-- Стратегия конфликтов при одновременном редактировании: **last-write-wins** (без предупреждения пользователю).
-- Онлайн-статус участников в данной версии не отображается.
-- Каждая вкладка браузера создаёт **отдельное SignalR-подключение**; это стандартное поведение библиотеки — обработка не требуется.
+- Conflict strategy during simultaneous edits: **last-write-wins** (no warning to the user).
+- Online status of participants is not displayed in this version.
+- Each browser tab creates a **separate SignalR connection**; this is standard library behavior — no special handling required.
 
 ---
 
-## 9. Аутентификация
+## 9. Authentication
 
-- Пользователей создаёт только **Admin** (самостоятельная регистрация отсутствует). При создании указываются: **имя**, **логин** и **пароль**. Парольная политика в данной версии отсутствует.
-- В системе существует **ровно один Admin**. Admin не может быть создан вручную через UI — его учётная запись управляется только через seed.
-- Первый Admin создаётся автоматически при первом запуске через **seed из конфигурации** (логин и пароль задаются в `appsettings`). Seed проверяет наличие **любого** Admin в системе — если Admin уже существует, seed **пропускается молча** (независимо от логина в конфиге).
-- Логин — **JWT**: короткоживущий **access token** (20 мин) + долгоживущий **refresh token** (10 дней).
-- При истечении access token клиент автоматически обновляет его через refresh token. При каждом обновлении **выдаётся новый refresh token** (rotation), старый аннулируется.
-- При истечении refresh token пользователь должен пройти повторную аутентификацию (логин).
-- Refresh токены хранятся в базе данных. При деактивации пользователя все его refresh токены **удаляются из БД**; активные SignalR-соединения разрываются немедленно; выданные access токены истекают по истечении своего TTL (20 мин).
-- Смена пароля пользователем в данной версии **не реализуется**.
-- Email-верификация и OAuth в данной версии **не реализуются**.
+- Users are created only by **Admin** (self-registration is not available). When creating a user, the following are specified: **name**, **login**, and **password**. There is no password policy in this version.
+- The system has **exactly one Admin**. Admin cannot be created manually via the UI — their account is managed only via seed.
+- The first Admin is created automatically on first launch via **seed from configuration** (login and password are set in `appsettings`). The seed checks for the presence of **any** Admin in the system — if an Admin already exists, the seed is **skipped silently** (regardless of the login in the config).
+- Login uses **JWT**: a short-lived **access token** (20 min) + a long-lived **refresh token** (10 days).
+- When the access token expires, the client automatically refreshes it via the refresh token. On each refresh, a **new refresh token is issued** (rotation), and the old one is revoked.
+- When the refresh token expires, the user must re-authenticate (log in again).
+- Refresh tokens are stored in the database. When a user is deactivated, all their refresh tokens are **deleted from the DB**; active SignalR connections are closed immediately; issued access tokens expire after their TTL (20 min).
+- Password change by the user is **not implemented** in this version.
+- Email verification and OAuth are **not implemented** in this version.
 
 ---
 
-## 10. Архитектура
+## 10. Architecture
 
-### Подход
-- **Модульный монолит** — единое развёртывание, логическое разделение на модули.
-- **CQRS + MediatR**: Commands → изменение состояния; Queries → чтение данных.
-- Все операции проходят через MediatR pipeline (валидация, логирование, авторизация через behaviors).
+### Approach
+- **Modular monolith** — single deployment, logical separation into modules.
+- **CQRS + MediatR**: Commands → state changes; Queries → data reads.
+- All operations go through the MediatR pipeline (validation, logging, authorization via behaviors).
 
-### Модули
+### Modules
 
-| Модуль | Ответственность |
+| Module | Responsibility |
 |---|---|
-| **Identity** | Логин, JWT + refresh tokens, управление пользователями (Admin), деактивация |
-| **Teams** | CRUD команд, управление членами и их ролями |
-| **Boards** | CRUD досок, назначение Board Admin и Members на доски |
-| **Columns** | CRUD колонок, упорядочивание |
-| **Tasks** | CRUD задач, назначение исполнителей, приоритеты |
-| **Comments** | CRUD комментариев к задачам |
-| **Realtime** | SignalR хабы, рассылка событий |
+| **Identity** | Login, JWT + refresh tokens, user management (Admin), deactivation |
+| **Teams** | Team CRUD, member management and roles |
+| **Boards** | Board CRUD, assigning Board Admins and Members to boards |
+| **Columns** | Column CRUD, ordering |
+| **Tasks** | Task CRUD, assigning assignees, priorities |
+| **Comments** | Comment CRUD for tasks |
+| **Realtime** | SignalR hubs, event broadcasting |
 
 ---
 
-## 11. База данных
+## 11. Database
 
-- **SQL Server** через **EF Core** (Code First, миграции).
+- **SQL Server** via **EF Core** (Code First, migrations).
 - Cascade delete: Team → Boards → Columns → Tasks → Comments.
 
 ---
 
-## 12. Backend-стек
+## 12. Backend Stack
 
-| Компонент | Технология |
+| Component | Technology |
 |---|---|
 | Framework | ASP.NET Core Web API (.NET 8) |
 | ORM | EF Core (Code First) |
 | Realtime | SignalR |
 | CQRS | MediatR |
 | Validation | FluentValidation (MediatR pipeline behavior) |
-| Logging | Serilog (файловый sink, ротация 14 дней) |
-| API-документация | Swagger |
-| Авторизация | JWT Bearer + Refresh Tokens |
+| Logging | Serilog (file sink, 14-day rotation) |
+| API documentation | Swagger |
+| Authorization | JWT Bearer + Refresh Tokens |
 
 ---
 
-## 13. Frontend-стек
+## 13. Frontend Stack
 
-| Компонент | Технология |
+| Component | Technology |
 |---|---|
 | Framework | React + TypeScript |
-| Сборщик | Vite |
-| Роутинг | React Router |
-| Стилизация | Tailwind CSS |
-| Серверный стейт | React Query (TanStack Query) |
-| Клиентский стейт | Zustand |
+| Bundler | Vite |
+| Routing | React Router |
+| Styling | Tailwind CSS |
+| Server state | React Query (TanStack Query) |
+| Client state | Zustand |
 | Drag & drop | @dnd-kit |
 | Realtime | SignalR client (@microsoft/signalr) |
 | HTTP | Axios |
 
 ---
 
-## 14. Нефункциональные требования
+## 14. Non-Functional Requirements
 
-- **Логирование**: Serilog, файловый sink. Логи старше 14 дней удаляются автоматически (rolling file policy).
-- **Обработка ошибок**: глобальный middleware для перехвата исключений, единый формат ответа `ProblemDetails`.
-- **Масштабируемость**: в рамках монолита — горизонтальное масштабирование не требуется на данном этапе.
-- **Развёртывание**: локально (dev), в будущем Docker + Azure.
-- **Пагинация**: в данной версии не реализуется — данные загружаются целиком.
-- **Тесты**: не реализуются в данной версии.
-- **API versioning**: не требуется в данной версии.
+- **Logging**: Serilog, file sink. Logs older than 14 days are automatically deleted (rolling file policy).
+- **Error handling**: global middleware for catching exceptions, unified `ProblemDetails` response format.
+- **Scalability**: within the monolith — horizontal scaling is not required at this stage.
+- **Deployment**: locally (dev), Docker + Azure in the future.
+- **Pagination**: not implemented in this version — data is loaded in full.
+- **Tests**: not implemented in this version.
+- **API versioning**: not required in this version.
 
 ---
 
-## 15. Ограничения данной версии (out of scope)
+## 15. Out of Scope (This Version)
 
-- Самостоятельная регистрация пользователей
-- Смена пароля пользователем
-- Удаление пользователей (только деактивация)
-- Независимые доски (без команды)
-- Гостевой доступ
-- OAuth / социальный логин
-- Email-верификация
-- Due dates на задачах
-- Метки/теги на задачах
-- История изменений задач
-- Онлайн-статус участников
-- Уведомления (email, push)
-- Поиск и фильтрация задач
-- Ручное переупорядочивание задач внутри колонки
-- Перемещение задач между досками
-- Пагинация списков
-- Тесты
-- Docker / CI/CD (реализуется позже)
+- Self-registration
+- Password change by the user
+- User deletion (deactivation only)
+- Standalone boards (without a team)
+- Guest access
+- OAuth / social login
+- Email verification
+- Due dates on tasks
+- Labels / tags on tasks
+- Task change history
+- Online status of participants
+- Notifications (email, push)
+- Task search and filtering
+- Manual task reordering within a column
+- Moving tasks between boards
+- List pagination
+- Tests
+- Docker / CI/CD (to be implemented later)

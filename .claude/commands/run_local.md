@@ -1,8 +1,8 @@
-Запусти локальную среду разработки FlowBoard через PowerShell-скрипт.
+Start the FlowBoard local development environment via PowerShell script.
 
-Выполни команду:
+Execute the command:
 ```
 powershell -ExecutionPolicy Bypass -File "s:\FlowBoard\run_local.ps1"
 ```
 
-Скрипт проверит prerequisites (.NET SDK, Node.js), восстановит пакеты, соберёт API и запустит API (http://localhost:5284) и фронтенд (http://localhost:5173) в отдельных окнах PowerShell.
+The script will check prerequisites (.NET SDK, Node.js), restore packages, build the API, and start the API (http://localhost:5284) and frontend (http://localhost:5173) in separate PowerShell windows.

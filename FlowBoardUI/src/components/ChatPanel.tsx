@@ -70,7 +70,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     if (!SR) return;
 
     const recognition = new SR();
-    recognition.lang = "ru-RU";
+    recognition.lang = "en-US";
     recognition.interimResults = false;
     recognition.continuous = true;
 
@@ -132,7 +132,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     } catch {
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", text: "Ошибка связи с AI. Попробуйте снова." },
+        { role: "assistant", text: "AI connection error. Please try again." },
       ]);
     } finally {
       setLoading(false);
@@ -146,14 +146,14 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
       await Promise.all(tasks.map((t) => createTask(t)));
       setMessages((prev) =>
         prev.map((m, i) =>
-          i === msgIndex ? { ...m, proposedTasks: undefined, text: m.text + "\n\n✓ Задачи созданы." } : m
+          i === msgIndex ? { ...m, proposedTasks: undefined, text: m.text + "\n\n✓ Tasks created." } : m
         )
       );
       onBoardChanged();
     } catch {
       setMessages((prev) =>
         prev.map((m, i) =>
-          i === msgIndex ? { ...m, text: m.text + "\n\nОшибка при создании задач." } : m
+          i === msgIndex ? { ...m, text: m.text + "\n\nError creating tasks." } : m
         )
       );
     } finally {
@@ -168,7 +168,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
       setMessages((prev) =>
         prev.map((m, i) =>
           i === msgIndex
-            ? { ...m, proposedDeletion: undefined, text: m.text + `\n\n✓ Задача «${deletion.taskTitle}» удалена.` }
+            ? { ...m, proposedDeletion: undefined, text: m.text + `\n\n✓ Task "${deletion.taskTitle}" deleted.` }
             : m
         )
       );
@@ -176,7 +176,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     } catch {
       setMessages((prev) =>
         prev.map((m, i) =>
-          i === msgIndex ? { ...m, text: m.text + "\n\nОшибка при удалении задачи." } : m
+          i === msgIndex ? { ...m, text: m.text + "\n\nError deleting task." } : m
         )
       );
     } finally {
@@ -185,10 +185,10 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
   };
 
   const priorityLabel: Record<string, string> = {
-    Low: "Низкий",
-    Medium: "Средний",
-    High: "Высокий",
-    Critical: "Критический",
+    Low: "Low",
+    Medium: "Medium",
+    High: "High",
+    Critical: "Critical",
   };
 
   const priorityColor: Record<string, string> = {
@@ -201,7 +201,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
   return (
     <div className="flex flex-col bg-white h-full">
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
-        <h2 className="font-semibold text-gray-800 text-sm">AI Чат</h2>
+        <h2 className="font-semibold text-gray-800 text-sm">AI Chat</h2>
         <button
           onClick={onClose}
           className="text-gray-400 hover:text-gray-600 text-lg leading-none"
@@ -213,10 +213,10 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
       <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">
         {messages.length === 0 && (
           <p className="text-gray-400 text-sm text-center mt-8">
-            Напишите команду, например:<br />
-            «Создай задачу обновить зависимости»<br />
-            «Разбей задачу X на подзадачи»<br />
-            «Покажи сводку доски»
+            Type a command, for example:<br />
+            "Create a task: update dependencies"<br />
+            "Break task X into subtasks"<br />
+            "Show board summary"
           </p>
         )}
         {messages.map((msg, i) => (
@@ -236,7 +236,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
 
               {msg.proposedTasks && msg.proposedTasks.length > 0 && (
                 <div className="mt-3 border-t border-gray-200 pt-3">
-                  <p className="text-xs text-gray-500 mb-2 font-medium">Предлагаемые задачи:</p>
+                  <p className="text-xs text-gray-500 mb-2 font-medium">Proposed tasks:</p>
                   <ul className="space-y-1.5 mb-3">
                     {msg.proposedTasks.map((t, j) => (
                       <li key={j} className="flex items-start gap-2">
@@ -256,23 +256,23 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
                     disabled={creatingFor === i}
                     className="w-full px-3 py-1.5 text-xs bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-50 transition-colors"
                   >
-                    {creatingFor === i ? "Создание…" : `Создать задачи (${msg.proposedTasks.length})`}
+                    {creatingFor === i ? "Creating…" : `Create tasks (${msg.proposedTasks.length})`}
                   </button>
                 </div>
               )}
 
               {msg.proposedDeletion && (
                 <div className="mt-3 border-t border-gray-200 pt-3">
-                  <p className="text-xs text-gray-500 mb-2 font-medium">Предлагаемое действие:</p>
+                  <p className="text-xs text-gray-500 mb-2 font-medium">Proposed action:</p>
                   <p className="text-sm text-gray-800 mb-3">
-                    Удалить задачу: <strong>{msg.proposedDeletion.taskTitle}</strong>
+                    Delete task: <strong>{msg.proposedDeletion.taskTitle}</strong>
                   </p>
                   <button
                     onClick={() => handleConfirmDeletion(i, msg.proposedDeletion!)}
                     disabled={deletingFor === i}
                     className="w-full px-3 py-1.5 text-xs bg-red-500 text-white rounded-lg hover:bg-red-600 disabled:opacity-50 transition-colors"
                   >
-                    {deletingFor === i ? "Удаление…" : "Удалить задачу"}
+                    {deletingFor === i ? "Deleting…" : "Delete task"}
                   </button>
                 </div>
               )}
@@ -282,7 +282,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
         {loading && (
           <div className="flex justify-start">
             <div className="bg-gray-100 rounded-xl px-3 py-2 text-sm text-gray-400">
-              Думаю…
+              Thinking…
             </div>
           </div>
         )}
@@ -299,7 +299,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
               handleSend();
             }
           }}
-          placeholder={isRecording ? "Слушаю…" : "Напишите команду… (Shift+Enter — отправить)"}
+          placeholder={isRecording ? "Listening…" : "Type a command… (Shift+Enter to send)"}
           disabled={loading}
           rows={2}
           className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-50 resize-none"
@@ -308,7 +308,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
           <button
             onClick={toggleMic}
             disabled={loading}
-            title={isRecording ? "Остановить запись" : "Говорить"}
+            title={isRecording ? "Stop recording" : "Speak"}
             className={`px-3 py-2 rounded-lg transition-colors disabled:opacity-50 ${
               isRecording
                 ? "bg-red-500 text-white animate-pulse hover:bg-red-600"

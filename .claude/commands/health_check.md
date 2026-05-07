@@ -1,17 +1,17 @@
-Запусти post-deploy health check для FlowBoard в Azure Container Apps.
+Run a post-deploy health check for FlowBoard in Azure Container Apps.
 
-Выполни команду:
+Execute the command:
 ```
 powershell -ExecutionPolicy Bypass -File "s:\FlowBoard\health_check_azure.ps1"
 ```
 
-Скрипт проверяет:
-1. Доступность фронтенда (`GET /`)
-2. API endpoint `GET /api/boards/1` — статус 200 и наличие поля `columns`
-3. SignalR handshake (`POST /hubs/board/negotiate`) — статус 200 и наличие `connectionId`
-4. Статус реплик контейнеров (api и frontend) через Azure CLI
+The script checks:
+1. Frontend availability (`GET /`)
+2. API endpoint `GET /api/boards/1` — status 200 and presence of the `columns` field
+3. SignalR handshake (`POST /hubs/board/negotiate`) — status 200 and presence of `connectionId`
+4. Container replica status (api and frontend) via Azure CLI
 
-Требует: `deploy-vars.ps1` (не в git) и активную сессию `az login`.
+Requires: `deploy-vars.ps1` (not in git) and an active `az login` session.
 
-После выполнения выведи итоговый отчёт: список PASS/FAIL по каждой проверке и общий результат.
-Если есть упавшие проверки — предложи возможные причины и следующие шаги.
+After execution, output a final report: a PASS/FAIL list for each check and the overall result.
+If any checks fail, suggest possible causes and next steps.

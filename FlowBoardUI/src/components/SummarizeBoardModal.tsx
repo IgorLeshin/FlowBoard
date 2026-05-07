@@ -28,7 +28,7 @@ export function SummarizeBoardModal({ boardId, onClose }: Props) {
   useEffect(() => {
     getBoardSummary(boardId)
       .then((data) => setSummary(data.summary))
-      .catch(() => setError("Не удалось получить сводку. Проверьте API ключ и попробуйте снова."))
+      .catch(() => setError("Failed to get summary. Check your API key and try again."))
       .finally(() => setLoading(false));
   }, [boardId]);
 
@@ -36,13 +36,13 @@ export function SummarizeBoardModal({ boardId, onClose }: Props) {
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4">
         <div className="flex items-center justify-between px-5 py-4 border-b">
-          <h3 className="font-semibold text-gray-800">Сводка доски</h3>
+          <h3 className="font-semibold text-gray-800">Board Summary</h3>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">✕</button>
         </div>
 
         <div className="p-5">
           {loading && (
-            <p className="text-gray-500 text-sm text-center py-6">Анализирую доску…</p>
+            <p className="text-gray-500 text-sm text-center py-6">Analyzing board…</p>
           )}
           {error && (
             <p className="text-red-500 text-sm">{error}</p>
@@ -61,7 +61,7 @@ export function SummarizeBoardModal({ boardId, onClose }: Props) {
             onClick={onClose}
             className="px-4 py-2 text-sm bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
           >
-            Закрыть
+            Close
           </button>
         </div>
       </div>

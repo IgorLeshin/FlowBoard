@@ -39,11 +39,11 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
         var tasksStr = string.Join("; ", tasksContext);
 
         var systemPrompt = $"""
-            Ты ассистент управления проектной доской FlowBoard. Отвечай только на русском.
-            Доступные колонки: {columnsContext}.
-            Задачи на доске: {(string.IsNullOrEmpty(tasksStr) ? "(пусто)" : tasksStr)}.
-            При создании задачи без указания колонки используй первую колонку (id={firstColumnId}).
-            Используй инструменты для выполнения действий. После выполнения кратко подтверди результат.
+            You are a project board assistant for FlowBoard. Respond only in English.
+            Available columns: {columnsContext}.
+            Tasks on the board: {(string.IsNullOrEmpty(tasksStr) ? "(empty)" : tasksStr)}.
+            When creating a task without specifying a column, use the first column (id={firstColumnId}).
+            Use the provided tools to perform actions. After completing an action, briefly confirm the result.
             """;
 
         var tools = BuildTools();
@@ -89,7 +89,7 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
                     "update_task" => await ExecuteUpdateTask(toolUse, cancellationToken),
                     "move_task" => await ExecuteMoveTask(toolUse, cancellationToken),
                     "propose_task_deletion" => ExecuteProposeDeletion(toolUse, out proposedDeletion),
-                    _ => $"Неизвестный инструмент: {toolUse.Name}"
+                    _ => $"Unknown tool: {toolUse.Name}"
                 };
 
                 toolResults.Add(new ToolResultContent
@@ -109,30 +109,30 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
     {
         var input = toolUse.Input;
         var title = input?["title"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(title)) return "Ошибка: не указано название задачи";
+        if (string.IsNullOrWhiteSpace(title)) return "Error: task title is required";
 
         var description = input?["description"]?.GetValue<string>();
         var priority = input?["priority"]?.GetValue<string>() ?? "Medium";
         var columnId = input?["columnId"]?.GetValue<int>() ?? defaultColumnId;
 
         var task = await mediator.Send(new CreateTaskCommand(title, description, priority, columnId), ct);
-        return task is null ? "Ошибка: колонка не найдена" : $"Создана задача: \"{task.Title}\"";
+        return task is null ? "Error: column not found" : $"Task created: \"{task.Title}\"";
     }
 
     private async Task<string> ExecuteGetBoardSummary(int boardId, CancellationToken ct)
     {
         var result = await mediator.Send(new SummarizeBoardQuery(boardId), ct);
-        return result?.Summary ?? "Не удалось получить сводку";
+        return result?.Summary ?? "Failed to retrieve board summary";
     }
 
     private async Task<string> ExecuteUpdateTask(ToolUseContent toolUse, CancellationToken ct)
     {
         var input = toolUse.Input;
         if (!int.TryParse(input?["taskId"]?.ToString(), out var taskId))
-            return "Ошибка: не указан taskId";
+            return "Error: taskId is required";
 
         var task = await db.Tasks.FindAsync(taskId);
-        if (task is null) return $"Ошибка: задача с id={taskId} не найдена";
+        if (task is null) return $"Error: task with id={taskId} not found";
 
         var title       = input?["title"]?.GetValue<string>() ?? task.Title;
         var description = input?["description"]?.GetValue<string>() ?? task.Description;
@@ -140,22 +140,22 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
 
         var result = await mediator.Send(new UpdateTaskCommand(title, description, priority, taskId), ct);
         return result is null
-            ? $"Ошибка: не удалось обновить задачу id={taskId}"
-            : $"Задача обновлена: \"{result.Title}\"";
+            ? $"Error: failed to update task id={taskId}"
+            : $"Task updated: \"{result.Title}\"";
     }
 
     private async Task<string> ExecuteMoveTask(ToolUseContent toolUse, CancellationToken ct)
     {
         var input = toolUse.Input;
         if (!int.TryParse(input?["taskId"]?.ToString(), out var taskId))
-            return "Ошибка: не указан taskId";
+            return "Error: taskId is required";
         if (!int.TryParse(input?["targetColumnId"]?.ToString(), out var targetColumnId))
-            return "Ошибка: не указан targetColumnId";
+            return "Error: targetColumnId is required";
 
         var result = await mediator.Send(new MoveTaskCommand(targetColumnId, taskId), ct);
         return result is null
-            ? $"Ошибка: задача {taskId} или колонка {targetColumnId} не найдена"
-            : $"Задача \"{result.Title}\" перемещена в колонку {result.ColumnId}";
+            ? $"Error: task {taskId} or column {targetColumnId} not found"
+            : $"Task \"{result.Title}\" moved to column {result.ColumnId}";
     }
 
     private static string ExecuteProposeDeletion(ToolUseContent toolUse, out ProposedDeletionDto? proposed)
@@ -163,96 +163,96 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
         proposed = null;
         var input = toolUse.Input;
         if (!int.TryParse(input?["taskId"]?.ToString(), out var taskId))
-            return "Ошибка: не указан taskId";
+            return "Error: taskId is required";
 
-        var taskTitle = input?["taskTitle"]?.GetValue<string>() ?? $"задача {taskId}";
+        var taskTitle = input?["taskTitle"]?.GetValue<string>() ?? $"task {taskId}";
         proposed = new ProposedDeletionDto(taskId, taskTitle);
-        return $"Предложено удаление задачи \"{taskTitle}\" для подтверждения пользователем";
+        return $"Proposed deletion of task \"{taskTitle}\" pending user confirmation";
     }
 
     private static string ExecuteProposeSubtasks(ToolUseContent toolUse, int defaultColumnId, out List<ProposedTaskDto>? proposed)
     {
         proposed = null;
         var subtasksNode = toolUse.Input?["subtasks"]?.AsArray();
-        if (subtasksNode is null || subtasksNode.Count == 0) return "Нет подзадач для предложения";
+        if (subtasksNode is null || subtasksNode.Count == 0) return "No subtasks to propose";
 
         proposed = subtasksNode
             .Where(n => n is not null)
             .Select(n => new ProposedTaskDto(
-                n!["title"]?.GetValue<string>() ?? "Задача",
+                n!["title"]?.GetValue<string>() ?? "Task",
                 n["description"]?.GetValue<string>(),
                 n["priority"]?.GetValue<string>() ?? "Medium",
                 defaultColumnId
             ))
             .ToList();
 
-        return $"Предложено {proposed.Count} подзадач для подтверждения пользователем";
+        return $"Proposed {proposed.Count} subtask(s) pending user confirmation";
     }
 
     private static List<Anthropic.SDK.Common.Tool> BuildTools()
     {
         return
         [
-            new Function("create_task", "Создаёт новую задачу на доске в указанной колонке",
+            new Function("create_task", "Creates a new task on the board in the specified column",
                 JsonSerializer.SerializeToNode(new
                 {
                     type = "object",
                     properties = new
                     {
-                        title = new { type = "string", description = "Название задачи" },
-                        description = new { type = "string", description = "Описание задачи (опционально)" },
-                        priority = new { type = "string", description = "Приоритет задачи", @enum = new[] { "Low", "Medium", "High", "Critical" } },
-                        columnId = new { type = "integer", description = "ID колонки, в которую добавить задачу" }
+                        title = new { type = "string", description = "Task title" },
+                        description = new { type = "string", description = "Task description (optional)" },
+                        priority = new { type = "string", description = "Task priority", @enum = new[] { "Low", "Medium", "High", "Critical" } },
+                        columnId = new { type = "integer", description = "ID of the column to add the task to" }
                     },
                     required = new[] { "title", "columnId" }
                 })!),
 
-            new Function("get_board_summary", "Возвращает сводку текущего состояния доски в стиле daily standup",
+            new Function("get_board_summary", "Returns a daily-standup-style summary of the current board state",
                 JsonSerializer.SerializeToNode(new
                 {
                     type = "object",
                     properties = new { }
                 })!),
 
-            new Function("update_task", "Обновляет существующую задачу (название, описание или приоритет). Можно указать только изменяемые поля.",
+            new Function("update_task", "Updates an existing task (title, description, or priority). Only supply the fields that should change.",
                 JsonSerializer.SerializeToNode(new
                 {
                     type = "object",
                     properties = new
                     {
-                        taskId      = new { type = "integer", description = "ID задачи" },
-                        title       = new { type = "string",  description = "Новое название (опционально)" },
-                        description = new { type = "string",  description = "Новое описание (опционально)" },
-                        priority    = new { type = "string",  description = "Новый приоритет", @enum = new[] { "Low", "Medium", "High", "Critical" } }
+                        taskId      = new { type = "integer", description = "Task ID" },
+                        title       = new { type = "string",  description = "New title (optional)" },
+                        description = new { type = "string",  description = "New description (optional)" },
+                        priority    = new { type = "string",  description = "New priority", @enum = new[] { "Low", "Medium", "High", "Critical" } }
                     },
                     required = new[] { "taskId" }
                 })!),
 
-            new Function("move_task", "Перемещает задачу в другую колонку",
+            new Function("move_task", "Moves a task to a different column",
                 JsonSerializer.SerializeToNode(new
                 {
                     type = "object",
                     properties = new
                     {
-                        taskId         = new { type = "integer", description = "ID задачи для перемещения" },
-                        targetColumnId = new { type = "integer", description = "ID целевой колонки" }
+                        taskId         = new { type = "integer", description = "ID of the task to move" },
+                        targetColumnId = new { type = "integer", description = "ID of the target column" }
                     },
                     required = new[] { "taskId", "targetColumnId" }
                 })!),
 
-            new Function("propose_task_deletion", "Предлагает пользователю удалить задачу (задача не удаляется до подтверждения)",
+            new Function("propose_task_deletion", "Proposes deleting a task to the user — the task is not deleted until the user confirms",
                 JsonSerializer.SerializeToNode(new
                 {
                     type = "object",
                     properties = new
                     {
-                        taskId    = new { type = "integer", description = "ID задачи для удаления" },
-                        taskTitle = new { type = "string",  description = "Название задачи (для отображения)" }
+                        taskId    = new { type = "integer", description = "ID of the task to delete" },
+                        taskTitle = new { type = "string",  description = "Task title (for display)" }
                     },
                     required = new[] { "taskId", "taskTitle" }
                 })!),
 
-            new Function("propose_subtasks", "Предлагает пользователю список подзадач для подтверждения (задачи не создаются, пока пользователь не нажмёт «Создать»)",
+            new Function("propose_subtasks", "Proposes a list of subtasks to the user for confirmation — tasks are not created until the user clicks Create",
                 JsonSerializer.SerializeToNode(new
                 {
                     type = "object",
@@ -261,15 +261,15 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
                         subtasks = new
                         {
                             type = "array",
-                            description = "Список предлагаемых подзадач",
+                            description = "List of proposed subtasks",
                             items = new
                             {
                                 type = "object",
                                 properties = new
                                 {
-                                    title = new { type = "string", description = "Название подзадачи" },
-                                    description = new { type = "string", description = "Описание (опционально)" },
-                                    priority = new { type = "string", description = "Приоритет", @enum = new[] { "Low", "Medium", "High", "Critical" } }
+                                    title = new { type = "string", description = "Subtask title" },
+                                    description = new { type = "string", description = "Description (optional)" },
+                                    priority = new { type = "string", description = "Priority", @enum = new[] { "Low", "Medium", "High", "Critical" } }
                                 },
                                 required = new[] { "title" }
                             }

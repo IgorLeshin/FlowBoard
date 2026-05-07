@@ -1,8 +1,8 @@
-Закоммить текущие изменения в git.
+Commit the current changes to git.
 
-1. Запусти `git status` и `git diff` параллельно, чтобы понять что изменилось.
-2. Запусти `git log --oneline -5`, чтобы понять стиль коммит-сообщений.
-3. Составь краткое коммит-сообщение на основе изменений (1–2 предложения, фокус на «зачем», а не «что»).
-4. Добавь в staging только изменённые файлы (не используй `git add -A` или `git add .`).
-5. Создай коммит через HEREDOC с `Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>`.
-6. Покажи результат `git status` после коммита.
+1. Run `git status` and `git diff` in parallel to understand what changed.
+2. Run `git log --oneline -5` to understand the commit message style.
+3. Draft a concise commit message based on the changes (1–2 sentences, focus on "why" not "what").
+4. Stage only the changed files (do not use `git add -A` or `git add .`).
+5. Create the commit via HEREDOC with `Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>`.
+6. Show the result of `git status` after the commit.

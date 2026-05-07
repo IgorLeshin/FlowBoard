@@ -6,7 +6,7 @@ body {
   margin: 0;
 }
 
-/* Светлый скроллбар для колонок */
+/* Light scrollbar for columns */
 .kanban-scroll::-webkit-scrollbar {
   width: 4px;
 }

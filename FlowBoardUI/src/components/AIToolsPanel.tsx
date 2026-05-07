@@ -91,7 +91,7 @@ export function AIToolsPanel({ boardId, onBoardChanged }: Props) {
             }}
             className="px-2 py-1 text-xs bg-purple-500 text-white rounded hover:bg-purple-600 transition-colors"
           >
-            Сводка
+            Summary
           </button>
           <span className="text-gray-400 text-xs ml-1">{chatOpen ? "▼" : "▲"}</span>
         </div>

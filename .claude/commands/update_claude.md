@@ -1,27 +1,27 @@
-Актуализируй файл CLAUDE.md так, чтобы он точно отражал текущее состояние кодовой базы.
+Update CLAUDE.md to accurately reflect the current state of the codebase.
 
-## Что нужно проверить и обновить
+## What to check and update
 
-1. **Repository layout** — проверь реальную структуру папок через Glob/ls, добавь новые файлы/папки, удали несуществующие.
+1. **Repository layout** — verify the actual folder structure via Glob/ls; add new files/folders, remove ones that no longer exist.
 
-2. **Architecture / Backend** — прочитай `Program.cs`, сравни с описанием в CLAUDE.md:
-   - зарегистрированные сервисы, middleware pipeline
-   - модели в `Models/`, DbSets в `AppDbContext`
-   - новые или удалённые контроллеры
+2. **Architecture / Backend** — read `Program.cs` and compare with the description in CLAUDE.md:
+   - Registered services, middleware pipeline
+   - Models in `Models/`, DbSets in `AppDbContext`
+   - New or removed controllers
 
-3. **Features (CQRS handlers)** — проверь папку `Features/` через Glob, обнови дерево handlers.
+3. **Features (CQRS handlers)** — check the `Features/` folder via Glob and update the handler tree.
 
-4. **Frontend** — прочитай ключевые файлы (`App.tsx`, `src/components/`, `src/api/client.ts`, `src/types/index.ts`):
-   - новые компоненты, удалённые компоненты
-   - новые API-функции
-   - изменения в паттернах (state management, drag & drop, SignalR)
+4. **Frontend** — read key files (`App.tsx`, `src/components/`, `src/api/client.ts`, `src/types/index.ts`):
+   - New or removed components
+   - New API functions
+   - Changes in patterns (state management, drag & drop, SignalR)
 
-5. **Key constraints** — проверь не изменились ли фундаментальные ограничения (CORS, Board ID, HTTPS, сортировка).
+5. **Key constraints** — verify that fundamental constraints have not changed (CORS, Board ID, HTTPS, sort order).
 
-## Правила обновления
+## Update rules
 
-- Обновляй только то, что реально изменилось — не переписывай разделы, которые остались верными.
-- Не добавляй описание фич, которых ещё нет в коде.
-- Не удаляй разделы без проверки — сначала убедись, что файл/компонент действительно удалён.
-- Сохраняй стиль и формат существующего CLAUDE.md.
-- После обновления кратко сообщи что именно изменилось.
+- Update only what has actually changed — do not rewrite sections that are still accurate.
+- Do not add descriptions of features that are not yet in the code.
+- Do not remove sections without checking — first confirm the file/component has actually been removed.
+- Preserve the style and format of the existing CLAUDE.md.
+- After updating, briefly report what changed.

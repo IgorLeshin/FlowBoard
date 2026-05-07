@@ -1,43 +1,43 @@
 # AI Feature Ideas for FlowBoard
 
-Идеи по встраиванию ИИ в приложение. Цель — обучение интеграции ИИ в веб-приложение.
+Ideas for integrating AI into the application. Goal — learning how to integrate AI into a web application.
 
 ---
 
-## Лёгкие
+## Easy
 
-### 1. Генерация описания задачи
-Пользователь вводит короткий заголовок ("Fix login bug"), нажимает кнопку — ИИ дописывает полное описание: что нужно сделать, как проверить что готово (Definition of Done).
+### 1. Task description generation
+The user enters a short title ("Fix login bug") and clicks a button — the AI writes a full description: what needs to be done and the Definition of Done.
 
-### 2. Предложение приоритета
-После ввода заголовка/описания ИИ предлагает приоритет (Low / Medium / High / Critical) и объясняет почему. Пользователь соглашается или меняет.
+### 2. Priority suggestion
+After entering a title/description, the AI suggests a priority (Low / Medium / High / Critical) and explains why. The user can accept or change it.
 
-### 3. Улучшение заголовка
-Пользователь пишет размыто ("сделать штуку с кнопкой"), ИИ переформулирует в чёткий, actionable заголовок ("Add save button to task edit modal").
-
----
-
-## Средние
-
-### 4. Разбивка большой задачи на подзадачи
-Пользователь описывает крупную фичу — ИИ возвращает список из 3–7 меньших задач, которые сразу создаются как карточки в колонке "To Do".
-
-> **Примечание:** Пункты 4 и 6 логично объединить. Если реализовывать чат (п. 6), то разбивка задач становится просто одной из команд чата: пользователь пишет "проанализируй эту задачу и разбей её на подзадачи" — и ИИ создаёт карточки через тот же интерфейс.
-
-### 5. Daily standup / сводка доски
-Кнопка "Summarize Board" — ИИ смотрит на все колонки и генерирует текст: что сделано, что в процессе, что заблокировано.
-
-### 6. Создание задач и управление доской через чат ⭐
-Простой чат-интерфейс, где пользователь пишет на естественном языке:
-- "Создай задачу: обновить зависимости, приоритет высокий"
-- "Проанализируй большую задачу X и разбей её на подзадачи"
-- "Покажи сводку по доске"
-
-ИИ разбирает намерение (intent) и вызывает нужные API-методы. Объединяет в себе функциональность пунктов 4 и 5.
+### 3. Title improvement
+The user writes something vague ("do the thing with the button"), the AI reformulates it into a clear, actionable title ("Add save button to task edit modal").
 
 ---
 
-## Сложные
+## Medium
 
-### 7. Анализ перегрузки
-ИИ смотрит сколько Critical/High задач в "In Progress" и предупреждает: "У вас 5 критических задач одновременно, рекомендую пересмотреть приоритеты."
+### 4. Breaking a large task into subtasks
+The user describes a large feature — the AI returns a list of 3–7 smaller tasks that are immediately created as cards in the "To Do" column.
+
+> **Note:** Items 4 and 6 can logically be combined. If the chat (item 6) is implemented, task breakdown becomes just one of the chat commands: the user types "analyze this task and break it into subtasks" — and the AI creates the cards through the same interface.
+
+### 5. Daily standup / board summary
+A "Summarize Board" button — the AI looks at all columns and generates a text: what is done, what is in progress, what is blocked.
+
+### 6. Task creation and board management via chat ⭐
+A simple chat interface where the user types in natural language:
+- "Create a task: update dependencies, high priority"
+- "Analyze large task X and break it into subtasks"
+- "Show a board summary"
+
+The AI parses the intent and calls the appropriate API methods. Combines the functionality of items 4 and 5.
+
+---
+
+## Hard
+
+### 7. Overload analysis
+The AI checks how many Critical/High tasks are in "In Progress" and warns: "You have 5 critical tasks running simultaneously — I recommend revisiting priorities."

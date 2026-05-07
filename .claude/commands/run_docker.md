@@ -1,13 +1,13 @@
-Задеплой FlowBoard в локальный Docker через PowerShell-скрипт.
+Deploy FlowBoard to local Docker via PowerShell script.
 
-Выполни команду:
+Execute the command:
 ```
 powershell -ExecutionPolicy Bypass -File "s:\FlowBoard\deploy_docker.ps1"
 ```
 
-Скрипт убедится что Docker Desktop запущен, остановит существующие контейнеры, пересоберёт и запустит все сервисы (db, api, frontend) в detached-режиме.
+The script will verify Docker Desktop is running, stop any existing containers, rebuild and start all services (db, api, frontend) in detached mode.
 
-После успеха:
+On success:
 - Frontend: http://localhost
 - API: http://localhost:5284
 - DB: localhost:1433 (sa / FlowBoard_Dev_123)

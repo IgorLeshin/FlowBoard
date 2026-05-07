@@ -97,7 +97,7 @@ Features/
 
 #### AI Board Summary (`GET /api/boards/{id}/summary`)
 
-`SummarizeBoardQueryHandler` loads the full board with columns and tasks, builds a plain-text representation, and calls Claude Haiku (`AnthropicModels.Claude45Haiku`) via `Anthropic.SDK` to generate a daily-standup-style summary in Russian. Returns `BoardSummaryDto { string Summary }`. The `AnthropicClient` is registered as a singleton; the API key must be set in `Anthropic:ApiKey` — use [User Secrets](https://learn.microsoft.com/en-us/aspnet/core/security/app-secrets) for local dev (`dotnet user-secrets set "Anthropic:ApiKey" "<key>"`).
+`SummarizeBoardQueryHandler` loads the full board with columns and tasks, builds a plain-text representation, and calls Claude Haiku (`AnthropicModels.Claude45Haiku`) via `Anthropic.SDK` to generate a daily-standup-style summary in English. Returns `BoardSummaryDto { string Summary }`. The `AnthropicClient` is registered as a singleton; the API key must be set in `Anthropic:ApiKey` — use [User Secrets](https://learn.microsoft.com/en-us/aspnet/core/security/app-secrets) for local dev (`dotnet user-secrets set "Anthropic:ApiKey" "<key>"`).
 
 #### AI Chat (`POST /api/boards/{id}/chat`)
 
@@ -126,14 +126,14 @@ Key patterns:
 - `src/components/` — `BoardPage`, `KanbanColumn`, `TaskCard`, `CreateTaskModal`, `EditTaskModal`, `UndoToastStack`, `SummarizeBoardModal`, `ChatPanel`, `AIToolsPanel`
 - **TaskCard** displays `#id` (monospace gray) in the bottom-right corner of each card alongside the priority badge — allows users to reference tasks by number in the AI chat
 
-**AIToolsPanel** is a fixed bottom-right floating widget (LinkedIn-style, `w-96`) rendered directly by `BoardPage`. It has two parts: a **toggle bar** at the bottom (always visible) with a "Сводка" button that opens `SummarizeBoardModal`, and an **expandable ChatPanel** above it that slides open/closed. The panel height is user-resizable via a drag handle at the top edge (default 740 px, min 240 px).
+**AIToolsPanel** is a fixed bottom-right floating widget (LinkedIn-style, `w-96`) rendered directly by `BoardPage`. It has two parts: a **toggle bar** at the bottom (always visible) with a "Summary" button that opens `SummarizeBoardModal`, and an **expandable ChatPanel** above it that slides open/closed. The panel height is user-resizable via a drag handle at the top edge (default 740 px, min 240 px).
 
-**ChatPanel** is hosted inside `AIToolsPanel` and sends messages to `POST /api/boards/{id}/chat`. It renders conversation history (blue user bubbles, gray AI bubbles), shows a "Думаю…" loading state, and displays:
-- **Proposed tasks** — priority badges list + blue "Создать задачи (N)" button; on confirm calls `createTask()` for each in parallel
-- **Proposed deletion** — task title + red "Удалить задачу" button; on confirm calls `deleteTask(taskId)`
+**ChatPanel** is hosted inside `AIToolsPanel` and sends messages to `POST /api/boards/{id}/chat`. It renders conversation history (blue user bubbles, gray AI bubbles), shows a "Thinking…" loading state, and displays:
+- **Proposed tasks** — priority badges list + blue "Create tasks (N)" button; on confirm calls `createTask()` for each in parallel
+- **Proposed deletion** — task title + red "Delete task" button; on confirm calls `deleteTask(taskId)`
 - **`onBoardChanged`** is suppressed while a confirmation card is pending (fired only after the user acts, or immediately after tools with no pending confirmation)
 
-Includes **voice input** via the Web Speech API (`ru-RU`, continuous mode) — a mic button toggles recording; interim transcripts are appended to the input field. Send shortcut is Shift+Enter.
+Includes **voice input** via the Web Speech API (`en-US`, continuous mode) — a mic button toggles recording; interim transcripts are appended to the input field. Send shortcut is Shift+Enter.
 
 ### Database
 
