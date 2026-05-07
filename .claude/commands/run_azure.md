@@ -2,7 +2,7 @@ Deploy FlowBoard to Azure Container Apps via PowerShell script.
 
 Execute the command:
 ```
-powershell -ExecutionPolicy Bypass -File "s:\FlowBoard\deploy_azure.ps1"
+pwsh -ExecutionPolicy Bypass -File "s:\FlowBoard\deploy_azure.ps1"
 ```
 
 The script will:

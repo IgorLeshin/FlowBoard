@@ -96,6 +96,13 @@ if ($ANTHROPIC_API_KEY) {
     Ok "Anthropic API key set"
 }
 
+# ── 6b. Restart API to force fresh image pull ────────────────────────────────
+Step "Restarting API container"
+$apiRevision = az containerapp show --name $APP_API --resource-group $RG --query "properties.latestRevisionName" -o tsv
+az containerapp revision restart --name $APP_API --resource-group $RG --revision $apiRevision
+if ($LASTEXITCODE -ne 0) { Fail "API restart failed" }
+Ok "API restarted"
+
 # ── 7. Deploy frontend Container App ────────────────────────────────────────
 Step "Deploying frontend to Container App '$APP_FRONTEND'"
 az containerapp update `
@@ -104,5 +111,12 @@ az containerapp update `
     --image "$ACR_SERVER/${APP_FRONTEND}:$TAG"
 if ($LASTEXITCODE -ne 0) { Fail "Frontend deploy failed" }
 Ok "Frontend deployed"
+
+# ── 7a. Restart frontend to force fresh image pull ───────────────────────────
+Step "Restarting frontend container"
+$frontendRevision = az containerapp show --name $APP_FRONTEND --resource-group $RG --query "properties.latestRevisionName" -o tsv
+az containerapp revision restart --name $APP_FRONTEND --resource-group $RG --revision $frontendRevision
+if ($LASTEXITCODE -ne 0) { Fail "Frontend restart failed" }
+Ok "Frontend restarted"
 
 Write-Host "`nDeploy complete!" -ForegroundColor Green

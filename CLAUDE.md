@@ -9,11 +9,13 @@ s:\FlowBoard\
 ├── FlowBoardAPI\        ← .NET 8 solution (open in Visual Studio)
 │   └── FlowBoardAPI\   ← project folder (.csproj lives here)
 ├── FlowBoardUI\         ← Vite + React + TypeScript frontend
+├── .claude\commands\    ← Claude Code slash-command skill definitions
 ├── docs\
 │   ├── REQUIREMENTS.md  ← Full product spec v1.5 (source of truth for all features)
 │   └── ideas\
 │       └── ai-features.md  ← AI feature ideation notes
-└── docker-compose.yml   ← 3-service Docker Compose setup (db, api, frontend)
+├── docker-compose.yml   ← 3-service Docker Compose setup (db, api, frontend)
+└── health_check_azure.ps1  ← post-deploy health check for Azure Container Apps
 ```
 
 ## Commands
@@ -47,7 +49,8 @@ docker compose down         # stop and remove containers
 |---|---|
 | `run_local.ps1` | Check prerequisites, restore packages, build API, then launch API and frontend each in a separate PowerShell window (LocalDB, no Docker). |
 | `deploy_docker.ps1` | Stop existing Compose stack, rebuild all images, start all services in detached mode. |
-| `deploy_azure.ps1` | Build API + frontend Docker images, push to ACR, deploy to Azure Container Apps, set Anthropic key as a Container App secret. |
+| `deploy_azure.ps1` | Build API + frontend Docker images, push to ACR, deploy to Azure Container Apps, set Anthropic key as a Container App secret, restart both Container Apps to force fresh image pull. |
+| `health_check_azure.ps1` | Verify the live Azure deployment: checks frontend HTTP 200, API `/api/boards/1`, SignalR negotiate, and replica status via Azure CLI. Requires `deploy-vars.ps1` and an active `az login`. |
 
 `deploy_azure.ps1` requires two sibling files that are **not committed**:
 - `deploy-vars.ps1` — defines `$ACR_NAME`, `$ACR_SERVER`, `$RG` (resource group).
