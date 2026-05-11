@@ -39,5 +39,17 @@ services:
     depends_on:
       - api
 
+  mcp:
+    build:
+      context: ./FlowBoardMCP
+    environment:
+      FLOWBOARD_API_URL: "http://api:8080"
+      MCP_API_KEY: "${MCP_API_KEY}"
+      PORT: "3000"
+    ports:
+      - "3001:3000"
+    depends_on:
+      - api
+
 volumes:
   sqldata:

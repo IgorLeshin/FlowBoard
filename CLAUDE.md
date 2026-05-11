@@ -9,12 +9,13 @@ s:\FlowBoard\
 ├── FlowBoardAPI\        ← .NET 8 solution (open in Visual Studio)
 │   └── FlowBoardAPI\   ← project folder (.csproj lives here)
 ├── FlowBoardUI\         ← Vite + React + TypeScript frontend
+├── FlowBoardMCP\        ← Node.js MCP server (TypeScript, Express)
 ├── .claude\commands\    ← Claude Code slash-command skill definitions
 ├── docs\
 │   ├── REQUIREMENTS.md  ← Full product spec v1.5 (source of truth for all features)
 │   └── ideas\
 │       └── ai-features.md  ← AI feature ideation notes
-├── docker-compose.yml   ← 3-service Docker Compose setup (db, api, frontend)
+├── docker-compose.yml   ← 4-service Docker Compose setup (db, api, frontend, mcp)
 └── health_check_azure.ps1  ← post-deploy health check for Azure Container Apps
 ```
 
@@ -39,7 +40,7 @@ npx tsc --noEmit # type-check only
 
 ### Docker (run from `s:\FlowBoard\`)
 ```bash
-docker compose up --build   # build and start all services (db on 1433, api on 5284, frontend on 80)
+docker compose up --build   # build and start all services (db on 1433, api on 5284, frontend on 80, mcp on 3001)
 docker compose down         # stop and remove containers
 ```
 
@@ -49,12 +50,12 @@ docker compose down         # stop and remove containers
 |---|---|
 | `run_local.ps1` | Check prerequisites, restore packages, build API, then launch API and frontend each in a separate PowerShell window (LocalDB, no Docker). |
 | `deploy_docker.ps1` | Stop existing Compose stack, rebuild all images, start all services in detached mode. |
-| `deploy_azure.ps1` | Build API + frontend Docker images, push to ACR, deploy to Azure Container Apps, set Anthropic key as a Container App secret, restart both Container Apps to force fresh image pull. |
+| `deploy_azure.ps1` | Build API + frontend + MCP Docker images, push to ACR, deploy all three Container Apps, set secrets (Anthropic key, MCP API key), restart all containers. |
 | `health_check_azure.ps1` | Verify the live Azure deployment: checks frontend HTTP 200, API `/api/boards/1`, SignalR negotiate, and replica status via Azure CLI. Requires `deploy-vars.ps1` and an active `az login`. |
 
 `deploy_azure.ps1` requires two sibling files that are **not committed**:
 - `deploy-vars.ps1` — defines `$ACR_NAME`, `$ACR_SERVER`, `$RG` (resource group).
-- `deploy-secrets.ps1` (optional) — defines `$ANTHROPIC_API_KEY`; if absent, the key is not updated on deploy.
+- `deploy-secrets.ps1` (optional) — defines `$ANTHROPIC_API_KEY` and `$MCP_API_KEY`; if absent, keys are not updated on deploy.
 
 ## Architecture
 
@@ -137,6 +138,55 @@ Key patterns:
 - **`onBoardChanged`** is suppressed while a confirmation card is pending (fired only after the user acts, or immediately after tools with no pending confirmation)
 
 Includes **voice input** via the Web Speech API (`en-US`, continuous mode) — a mic button toggles recording; interim transcripts are appended to the input field. Send shortcut is Shift+Enter.
+
+### MCP Server — FlowBoardMCP (Node.js / TypeScript)
+
+`FlowBoardMCP/` is a standalone TypeScript package that exposes 6 MCP tools over the network so AI agents (Claude Desktop, Cursor, etc.) can read and manage the board.
+
+```
+FlowBoardMCP/
+├── src/
+│   ├── index.ts          ← Express server: SSE (GET /mcp) + Streamable HTTP (POST /mcp)
+│   ├── stdio.ts          ← Stdio entry point for Claude Desktop
+│   ├── api/
+│   │   └── client.ts     ← Axios wrapper around FlowBoard REST API
+│   └── tools/
+│       ├── board.ts      ← get_board, get_board_summary
+│       └── tasks.ts      ← create_task, update_task, move_task, delete_task
+├── Dockerfile
+└── package.json          ← "type": "module", TypeScript ~5.7, NodeNext resolution
+```
+
+**Transports:**
+- `index.ts` — HTTP server (port 3000 / 3001 locally). Supports two MCP transports simultaneously:
+  - `GET /mcp` → SSE (`SSEServerTransport`) — stateful sessions tracked in memory by `sessionId`
+  - `POST /mcp` → Streamable HTTP (`StreamableHTTPServerTransport`, stateless) or SSE message relay
+- `stdio.ts` — spawned as a child process by Claude Desktop; communicates via stdin/stdout. **This is the only transport Claude Desktop (MSIX/Store) accepts via its config file.**
+
+**Authentication:** `X-MCP-API-Key` header checked by `requireApiKey` middleware. The key is stored in `deploy-secrets.ps1` (`$MCP_API_KEY`) and injected as a Container App secret on deploy.
+
+**Claude Desktop config** (MSIX install — path differs from non-Store installs):  
+`C:\Users\<user>\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude_desktop_config.json`
+```json
+{
+  "mcpServers": {
+    "flowboard": {
+      "command": "node",
+      "args": ["s:\\FlowBoard\\FlowBoardMCP\\dist\\stdio.js"],
+      "env": { "FLOWBOARD_API_URL": "https://frontend.<env>.azurecontainerapps.io" }
+    }
+  }
+}
+```
+The stdio server calls the FlowBoard REST API via the **frontend's public FQDN** because the API Container App uses internal-only ingress — nginx on the frontend proxies `/api/...` to the internal API.
+
+**MCP commands (run from `FlowBoardMCP/`):**
+```bash
+npm install        # install dependencies
+npm run build      # tsc → dist/
+npm run dev        # tsx src/index.ts (HTTP server, dev mode)
+node dist/stdio.js # run stdio transport directly (for testing)
+```
 
 ### Database
 

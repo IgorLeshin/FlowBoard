@@ -13,6 +13,7 @@ if (Test-Path $SECRETS_FILE) {
 
 $APP_API      = "api"
 $APP_FRONTEND = "frontend"
+$APP_MCP      = "mcp"
 $TAG          = "latest"
 
 function Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
@@ -72,6 +73,20 @@ docker push "$ACR_SERVER/${APP_FRONTEND}:$TAG"
 if ($LASTEXITCODE -ne 0) { Fail "Frontend push failed" }
 Ok "Frontend image pushed"
 
+# ── 5b. Build MCP image ──────────────────────────────────────────────────────
+Step "Building MCP image"
+docker build `
+    -t "$ACR_SERVER/${APP_MCP}:$TAG" `
+    "./FlowBoardMCP"
+if ($LASTEXITCODE -ne 0) { Fail "MCP build failed" }
+Ok "MCP image built"
+
+# ── 5c. Push MCP image ───────────────────────────────────────────────────────
+Step "Pushing MCP image to ACR"
+docker push "$ACR_SERVER/${APP_MCP}:$TAG"
+if ($LASTEXITCODE -ne 0) { Fail "MCP push failed" }
+Ok "MCP image pushed"
+
 # ── 6. Deploy API Container App ──────────────────────────────────────────────
 Step "Deploying API to Container App '$APP_API'"
 az containerapp update `
@@ -118,5 +133,50 @@ $frontendRevision = az containerapp show --name $APP_FRONTEND --resource-group $
 az containerapp revision restart --name $APP_FRONTEND --resource-group $RG --revision $frontendRevision
 if ($LASTEXITCODE -ne 0) { Fail "Frontend restart failed" }
 Ok "Frontend restarted"
+
+# ── 8. Deploy MCP Container App (create on first run, update on subsequent) ──
+Step "Deploying MCP to Container App '$APP_MCP'"
+$mcpExists = az containerapp show --name $APP_MCP --resource-group $RG --query "name" -o tsv 2>$null
+if ($mcpExists) {
+    az containerapp update `
+        --name $APP_MCP `
+        --resource-group $RG `
+        --image "$ACR_SERVER/${APP_MCP}:$TAG"
+} else {
+    az containerapp create `
+        --name $APP_MCP `
+        --resource-group $RG `
+        --environment $APPS_ENV `
+        --image "$ACR_SERVER/${APP_MCP}:$TAG" `
+        --registry-server $ACR_SERVER `
+        --ingress external `
+        --target-port 3000 `
+        --env-vars "PORT=3000"
+}
+if ($LASTEXITCODE -ne 0) { Fail "MCP deploy failed" }
+Ok "MCP deployed"
+
+# ── 8a. Set MCP API key as Container App secret ───────────────────────────────
+if ($MCP_API_KEY) {
+    Step "Setting MCP API key secret"
+    $apiFqdn = az containerapp show --name $APP_API --resource-group $RG --query "properties.configuration.ingress.fqdn" -o tsv
+    az containerapp secret set `
+        --name $APP_MCP `
+        --resource-group $RG `
+        --secrets "mcp-api-key=$MCP_API_KEY"
+    az containerapp update `
+        --name $APP_MCP `
+        --resource-group $RG `
+        --set-env-vars "MCP_API_KEY=secretref:mcp-api-key" "FLOWBOARD_API_URL=https://$apiFqdn"
+    if ($LASTEXITCODE -ne 0) { Fail "Failed to set MCP secrets" }
+    Ok "MCP API key set"
+}
+
+# ── 8b. Restart MCP to force fresh image pull ─────────────────────────────────
+Step "Restarting MCP container"
+$mcpRevision = az containerapp show --name $APP_MCP --resource-group $RG --query "properties.latestRevisionName" -o tsv
+az containerapp revision restart --name $APP_MCP --resource-group $RG --revision $mcpRevision
+if ($LASTEXITCODE -ne 0) { Fail "MCP restart failed" }
+Ok "MCP restarted"
 
 Write-Host "`nDeploy complete!" -ForegroundColor Green

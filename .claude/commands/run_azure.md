@@ -1,8 +1,8 @@
 Deploy FlowBoard to Azure Container Apps via PowerShell script.
 
-Execute the command:
+Execute the command using the PowerShell tool (not Bash) so the working directory is correct for Docker context paths:
 ```
-pwsh -ExecutionPolicy Bypass -File "s:\FlowBoard\deploy_azure.ps1"
+Set-Location "s:\FlowBoard"; pwsh -ExecutionPolicy Bypass -File "s:\FlowBoard\deploy_azure.ps1"
 ```
 
 The script will:
