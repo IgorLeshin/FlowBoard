@@ -40,7 +40,11 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
 
         var columnsContext = string.Join(", ", orderedColumns.Select(c => $"{c.Id}: {c.Name}"));
         var tasksContext = orderedColumns
-            .SelectMany(c => c.Tasks.Select(t => $"{t.Id}: {t.Title} ({c.Name})"))
+            .SelectMany(c => c.Tasks.Select(t =>
+            {
+                var desc = string.IsNullOrWhiteSpace(t.Description) ? "" : $" — {t.Description}";
+                return $"{t.Id}: {t.Title}{desc} ({c.Name})";
+            }))
             .Take(20);
         var tasksStr = string.Join("; ", tasksContext);
 
@@ -68,8 +72,7 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
             System = [new SystemMessage(systemPrompt)],
             Tools = tools,
             Messages = messages,
-            Stream = true,
-            ToolChoice = new ToolChoice { Type = ToolChoiceType.Any }
+            Stream = true
         };
 
         try
@@ -88,9 +91,6 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
 
                 var assistantMessage = new Message(outputs);
                 messages.Add(assistantMessage);
-
-                // After the first tool-forced turn, let the model choose freely
-                parameters.ToolChoice = new ToolChoice { Type = ToolChoiceType.Auto };
 
                 var toolUses = assistantMessage.Content.OfType<ToolUseContent>().ToList();
                 if (!toolUses.Any())

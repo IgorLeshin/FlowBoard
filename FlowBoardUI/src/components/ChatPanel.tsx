@@ -172,6 +172,13 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
       }
     } finally {
       setLoading(false);
+      setMessages((prev) => {
+        const updated = [...prev];
+        const last = updated[updated.length - 1];
+        if (last?.role === "assistant" && last.streaming)
+          updated[updated.length - 1] = { ...last, streaming: false };
+        return updated;
+      });
       abortRef.current = null;
       scrollToBottom();
     }
