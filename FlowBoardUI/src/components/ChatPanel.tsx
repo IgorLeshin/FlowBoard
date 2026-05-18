@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { sendChatMessage, createTask, deleteTask } from "../api/client";
+import { streamChatMessage, createTask, deleteTask } from "../api/client";
 import type { ProposedTask, ProposedDeletion } from "../api/client";
 
 type SpeechRecognitionInstance = {
@@ -27,6 +27,7 @@ interface ChatMessage {
   text: string;
   proposedTasks?: ProposedTask[];
   proposedDeletion?: ProposedDeletion;
+  streaming?: boolean;
 }
 
 interface Props {
@@ -57,6 +58,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const shouldRecordRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const toggleMic = () => {
     if (isRecording) {
@@ -111,31 +113,66 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     if (!text || loading) return;
 
     setInput("");
-    setMessages((prev) => [...prev, { role: "user", text }]);
     setLoading(true);
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", text },
+      { role: "assistant", text: "", streaming: true },
+    ]);
     scrollToBottom();
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const response = await sendChatMessage(boardId, text);
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: response.message,
-          proposedTasks: response.proposedTasks,
-          proposedDeletion: response.proposedDeletion,
-        },
-      ]);
-      if (!response.proposedTasks?.length && !response.proposedDeletion) {
-        onBoardChanged();
+      for await (const event of streamChatMessage(boardId, text, controller.signal)) {
+        if (event.event === "token") {
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated[updated.length - 1];
+            if (last?.role === "assistant")
+              updated[updated.length - 1] = { ...last, text: last.text + event.data.text };
+            return updated;
+          });
+          scrollToBottom();
+        } else if (event.event === "done") {
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated[updated.length - 1];
+            if (last?.role === "assistant")
+              updated[updated.length - 1] = {
+                ...last,
+                text: last.text || event.data.message,
+                proposedTasks: event.data.proposedTasks,
+                proposedDeletion: event.data.proposedDeletion,
+                streaming: false,
+              };
+            return updated;
+          });
+          if (!event.data.proposedTasks?.length && !event.data.proposedDeletion) {
+            onBoardChanged();
+          }
+        } else if (event.event === "error") {
+          throw new Error(event.data.message);
+        }
       }
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", text: "AI connection error. Please try again." },
-      ]);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        setMessages((prev) => {
+          const updated = [...prev];
+          const last = updated[updated.length - 1];
+          if (last?.role === "assistant")
+            updated[updated.length - 1] = {
+              ...last,
+              text: "AI connection error. Please try again.",
+              streaming: false,
+            };
+          return updated;
+        });
+      }
     } finally {
       setLoading(false);
+      abortRef.current = null;
       scrollToBottom();
     }
   };
@@ -228,11 +265,14 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
                   : "bg-gray-100 text-gray-800"
               }`}
             >
-              {msg.text.split("\n").map((line, j) => (
-                <p key={j} className={j > 0 ? "mt-1" : ""}>
-                  {renderText(line)}
-                </p>
-              ))}
+              {msg.streaming && !msg.text
+                ? <span className="text-gray-400 italic">Thinking…</span>
+                : msg.text.split("\n").map((line, j) => (
+                    <p key={j} className={j > 0 ? "mt-1" : ""}>
+                      {renderText(line)}
+                    </p>
+                  ))
+              }
 
               {msg.proposedTasks && msg.proposedTasks.length > 0 && (
                 <div className="mt-3 border-t border-gray-200 pt-3">
@@ -279,13 +319,6 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
             </div>
           </div>
         ))}
-        {loading && (
-          <div className="flex justify-start">
-            <div className="bg-gray-100 rounded-xl px-3 py-2 text-sm text-gray-400">
-              Thinking…
-            </div>
-          </div>
-        )}
         <div ref={bottomRef} />
       </div>
 

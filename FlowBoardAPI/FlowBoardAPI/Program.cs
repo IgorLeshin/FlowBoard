@@ -26,6 +26,8 @@ builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavi
 builder.Services.AddSingleton(new AnthropicClient(
     new APIAuthentication(builder.Configuration["Anthropic:ApiKey"]!)));
 
+builder.Services.AddScoped<FlowBoardAPI.Features.Boards.Chat.ChatStreamHandler>();
+
 builder.Services.AddSignalR();
 
 builder.Services.AddCors(options =>

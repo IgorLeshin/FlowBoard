@@ -68,3 +68,50 @@ export interface ChatResponse {
 
 export const sendChatMessage = (boardId: number, message: string): Promise<ChatResponse> =>
   api.post<ChatResponse>(`/api/boards/${boardId}/chat`, { message }).then((r) => r.data);
+
+export type ChatStreamEvent =
+  | { event: "token";     data: { text: string } }
+  | { event: "tool_call"; data: { name: string } }
+  | { event: "done";      data: ChatResponse }
+  | { event: "error";     data: { message: string } };
+
+export async function* streamChatMessage(
+  boardId: number,
+  message: string,
+  signal?: AbortSignal
+): AsyncGenerator<ChatStreamEvent> {
+  const baseUrl = (import.meta.env.VITE_API_URL as string) ?? "";
+  const response = await fetch(`${baseUrl}/api/boards/${boardId}/chat/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message }),
+    signal,
+  });
+
+  if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+
+    for (const part of parts) {
+      if (!part.trim()) continue;
+      let eventName = "";
+      let dataLine = "";
+      for (const line of part.split("\n")) {
+        if (line.startsWith("event: ")) eventName = line.slice(7).trim();
+        else if (line.startsWith("data: ")) dataLine = line.slice(6).trim();
+      }
+      if (eventName && dataLine)
+        yield { event: eventName, data: JSON.parse(dataLine) } as ChatStreamEvent;
+    }
+  }
+}

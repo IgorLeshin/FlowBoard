@@ -9,7 +9,7 @@ namespace FlowBoardAPI.Controllers;
 
 [ApiController]
 [Route("api/boards")]
-public class BoardsController(IMediator mediator) : ControllerBase
+public class BoardsController(IMediator mediator, ChatStreamHandler chatStreamHandler) : ControllerBase
 {
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetBoard(int id)
@@ -38,6 +38,10 @@ public class BoardsController(IMediator mediator) : ControllerBase
         var result = await mediator.Send(new ChatCommand(id, request.Message));
         return result is null ? NotFound() : Ok(result);
     }
+
+    [HttpPost("{id:int}/chat/stream")]
+    public async Task ChatStream(int id, [FromBody] ChatRequest request, CancellationToken ct)
+        => await chatStreamHandler.StreamAsync(id, request.Message, Response, ct);
 }
 
 public record ChatRequest(string Message);

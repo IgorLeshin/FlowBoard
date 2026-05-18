@@ -61,7 +61,7 @@ docker compose down         # stop and remove containers
 
 ### Backend — CQRS via MediatR, handlers work directly with DbContext
 
-`Program.cs` wires everything: EF Core → SQL Server, MediatR (scans assembly for handlers), SignalR hub, CORS (origins from `AllowedCorsOrigins` in `appsettings.json`, fallback `http://localhost:5173`), `AnthropicClient` singleton (API key from `Anthropic:ApiKey`), and `JsonStringEnumConverter` globally (so `Priority` serialises as `"Critical"` not `3`). No HTTPS redirect — dev runs on plain HTTP.
+`Program.cs` wires everything: EF Core → SQL Server, MediatR (scans assembly for handlers), SignalR hub, CORS (origins from `AllowedCorsOrigins` in `appsettings.json`, fallback `http://localhost:5173`), `AnthropicClient` singleton (API key from `Anthropic:ApiKey`), `ChatStreamHandler` scoped service, and `JsonStringEnumConverter` globally (so `Priority` serialises as `"Critical"` not `3`). No HTTPS redirect — dev runs on plain HTTP.
 
 Data flow: **Controller → MediatR → Handler → AppDbContext (EF Core) → SQL Server**  
 Real-time: **Handler → `IHubContext<BoardHub>` → SignalR → frontend**
@@ -87,7 +87,7 @@ Features/
 │   ├── GetBoard/           ← GetBoardQuery + Handler (queries AppDbContext directly)
 │   ├── ReorderColumns/     ← ReorderColumnsCommand + Handler (int[] columnIds)
 │   ├── SummarizeBoard/     ← SummarizeBoardQuery + Handler + BoardSummaryDto
-│   └── Chat/               ← ChatCommand + Handler + ChatDto (Claude tool use)
+│   └── Chat/               ← ChatCommand + Handler + ChatStreamHandler + ChatDto (Claude tool use, SSE streaming)
 ├── Columns/
 │   ├── CreateColumn/       ← CreateColumnCommand + Handler
 │   ├── UpdateColumn/       ← UpdateColumnCommand + Handler
@@ -103,9 +103,19 @@ Features/
 
 `SummarizeBoardQueryHandler` loads the full board with columns and tasks, builds a plain-text representation, and calls Claude Haiku (`AnthropicModels.Claude45Haiku`) via `Anthropic.SDK` to generate a daily-standup-style summary in English. Returns `BoardSummaryDto { string Summary }`. The `AnthropicClient` is registered as a singleton; the API key must be set in `Anthropic:ApiKey` — use [User Secrets](https://learn.microsoft.com/en-us/aspnet/core/security/app-secrets) for local dev (`dotnet user-secrets set "Anthropic:ApiKey" "<key>"`).
 
-#### AI Chat (`POST /api/boards/{id}/chat`)
+#### AI Chat (`POST /api/boards/{id}/chat` and `POST /api/boards/{id}/chat/stream`)
 
-`ChatCommandHandler` implements a multi-turn tool-use loop with Claude Haiku. On each request it loads the current board state as context (columns and up to 20 tasks, each with their ID) and exposes six tools to the model:
+Two endpoints serve the same six-tool Claude Haiku loop:
+
+- **`POST /api/boards/{id}/chat`** — handled by `ChatCommandHandler` (MediatR); waits for the full response, returns `ChatDto { string Message, List<ProposedTaskDto>? ProposedTasks, ProposedDeletionDto? ProposedDeletion }` as a single JSON body.
+
+- **`POST /api/boards/{id}/chat/stream`** — handled directly by `ChatStreamHandler` (scoped service injected into `BoardsController`); streams the response as Server-Sent Events. SSE event types:
+  - **`token`** — `{ text: string }` — one Claude output token; accumulated by the client into the assistant bubble
+  - **`tool_call`** — `{ name: string }` — fired when a tool is being executed (informational)
+  - **`done`** — `{ message, proposedTasks?, proposedDeletion? }` — signals end of response, carries any proposed actions
+  - **`error`** — `{ message: string }` — signals a server-side error
+
+Both handlers expose the same six tools to the model:
 - **`create_task`** — immediately creates a task (title, description, priority, columnId)
 - **`get_board_summary`** — returns the board in daily-standup format
 - **`propose_subtasks`** — returns a list of subtasks for user confirmation (no side effects)
@@ -113,7 +123,7 @@ Features/
 - **`move_task`** — immediately moves a task to a different column by taskId + targetColumnId
 - **`propose_task_deletion`** — returns a proposed deletion for user confirmation (no side effects)
 
-The handler loops until `StopReason != "tool_use"`, executing each tool call and feeding results back. Returns `ChatDto { string Message, List<ProposedTaskDto>? ProposedTasks, ProposedDeletionDto? ProposedDeletion }`. `ProposedTaskDto` carries title, description, priority, and columnId; `ProposedDeletionDto` carries taskId and taskTitle — both require explicit user confirmation before the action is executed.
+`ProposedTaskDto` carries title, description, priority, and columnId; `ProposedDeletionDto` carries taskId and taskTitle — both require explicit user confirmation before the action is executed. The streaming handler loops until no more tool uses are returned, writing SSE events throughout.
 
 ### Frontend — single-page, no router
 
@@ -124,7 +134,7 @@ Key patterns:
 - **Undo delete (5-second grace period)**: deleting a task removes it from local state immediately but delays the actual API call by 5 seconds. During that window, the user can undo. The task is never sent to the server until the timer expires, so undo simply cancels the timer and reloads the board. State is tracked via `pendingDeletions: Map<number, PendingDeletion>`, `pendingIdsRef: Set<number>`, and `pendingTimersRef: Map<number, ReturnType<typeof setTimeout>>`. `UndoToastStack` renders stacked toasts with a CSS-animated countdown progress bar.
 - **Real-time updates**: `BoardPage` connects to the SignalR hub on mount via `createBoardConnection()`, joins group `board-1`, and reloads board state when a `BoardUpdated` event arrives — reload is skipped while a drag is in progress to avoid race conditions
 - **Drag & drop**: `DndContext` wraps the board; `useDraggable` on `TaskCard` (id = `task-{id}`, full task object in `data`); `useDroppable` on `KanbanColumn` (id = `column-{id}`). `DragOverlay` renders a rotated ghost card while dragging. Uses `@dnd-kit/core` and `@dnd-kit/sortable`
-- `src/api/client.ts` — single Axios instance; `baseURL` is `VITE_API_URL` env var (falls back to `""` = same origin, works in Docker/prod); all API functions live here, including `reorderColumns()`, `getBoardSummary()`, and `sendChatMessage()`
+- `src/api/client.ts` — single Axios instance; `baseURL` is `VITE_API_URL` env var (falls back to `""` = same origin, works in Docker/prod); all API functions live here, including `reorderColumns()`, `getBoardSummary()`, `sendChatMessage()` (non-streaming), and `streamChatMessage()` (async generator over SSE, yields `ChatStreamEvent` union: `token | tool_call | done | error`); the streaming variant uses the native `fetch` API rather than Axios
 - `src/api/signalr.ts` — factory that creates a `HubConnection` to `/hubs/board` with `withAutomaticReconnect()`
 - `src/types/index.ts` — shared TypeScript interfaces; `Priority` is a string union matching the backend enum names
 - `src/components/` — `BoardPage`, `KanbanColumn`, `TaskCard`, `CreateTaskModal`, `EditTaskModal`, `UndoToastStack`, `SummarizeBoardModal`, `ChatPanel`, `AIToolsPanel`
@@ -132,12 +142,12 @@ Key patterns:
 
 **AIToolsPanel** is a fixed bottom-right floating widget (LinkedIn-style, `w-96`) rendered directly by `BoardPage`. It has two parts: a **toggle bar** at the bottom (always visible) with a "Summary" button that opens `SummarizeBoardModal`, and an **expandable ChatPanel** above it that slides open/closed. The panel height is user-resizable via a drag handle at the top edge (default 740 px, min 240 px).
 
-**ChatPanel** is hosted inside `AIToolsPanel` and sends messages to `POST /api/boards/{id}/chat`. It renders conversation history (blue user bubbles, gray AI bubbles), shows a "Thinking…" loading state, and displays:
+**ChatPanel** is hosted inside `AIToolsPanel` and streams messages via `POST /api/boards/{id}/chat/stream` using `streamChatMessage()` (SSE async generator). It renders conversation history (blue user bubbles, gray AI bubbles) with token-by-token streaming — showing "Thinking…" until the first token arrives, then appending each `token` event's text in real time. In-flight streams can be cancelled via `AbortController` (`abortRef`). Assistant messages support inline `**bold**` markdown via `renderText()`. Displays:
 - **Proposed tasks** — priority badges list + blue "Create tasks (N)" button; on confirm calls `createTask()` for each in parallel
 - **Proposed deletion** — task title + red "Delete task" button; on confirm calls `deleteTask(taskId)`
 - **`onBoardChanged`** is suppressed while a confirmation card is pending (fired only after the user acts, or immediately after tools with no pending confirmation)
 
-Includes **voice input** via the Web Speech API (`en-US`, continuous mode) — a mic button toggles recording; interim transcripts are appended to the input field. Send shortcut is Shift+Enter.
+Includes **voice input** via the Web Speech API (`en-US`, continuous mode) — a mic button toggles recording; final transcripts are appended to the input field. Send shortcut is Shift+Enter.
 
 ### MCP Server — FlowBoardMCP (Node.js / TypeScript)
 
