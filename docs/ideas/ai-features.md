@@ -6,38 +6,210 @@ Ideas for integrating AI into the application. Goal — learning how to integrat
 
 ## Easy
 
-### 1. Task description generation
-The user enters a short title ("Fix login bug") and clicks a button — the AI writes a full description: what needs to be done and the Definition of Done.
+### 1. Task Description Generation
 
-### 2. Priority suggestion
-After entering a title/description, the AI suggests a priority (Low / Medium / High / Critical) and explains why. The user can accept or change it.
+**What:** The user enters a short title ("Fix login bug") and clicks a button — the AI writes a full description: what needs to be done and the Definition of Done.
 
-### 3. Title improvement
-The user writes something vague ("do the thing with the button"), the AI reformulates it into a clear, actionable title ("Add save button to task edit modal").
+**Why it matters:** Empty descriptions are the norm. Auto-generating one from the title removes the biggest friction point when creating tasks and keeps the board informative.
+
+**Effort:** Low — single Haiku call, one new button in `CreateTaskModal`.
+
+---
+
+### 2. Priority Suggestion
+
+**What:** After entering a title/description, the AI suggests a priority (Low / Medium / High / Critical) and explains why. The user can accept or change it.
+
+**Why it matters:** Users consistently under- or over-prioritize tasks. An AI second opinion anchors the decision without overriding it.
+
+**Effort:** Low — can be bundled with #1 into a single enrichment call.
+
+---
+
+### 3. Title Improvement
+
+**What:** The user writes something vague ("do the thing with the button"), the AI reformulates it into a clear, actionable title ("Add save button to task edit modal").
+
+**Why it matters:** Vague titles make boards unreadable at a glance. Good titles are the single most impactful piece of task metadata.
+
+**Effort:** Low — single Haiku call, inline suggestion in the title field.
 
 ---
 
 ## Medium
 
-### 4. Breaking a large task into subtasks
-The user describes a large feature — the AI returns a list of 3–7 smaller tasks that are immediately created as cards in the "To Do" column.
+### 4. Breaking a Large Task into Subtasks
 
-> **Note:** Items 4 and 6 can logically be combined. If the chat (item 6) is implemented, task breakdown becomes just one of the chat commands: the user types "analyze this task and break it into subtasks" — and the AI creates the cards through the same interface.
+**What:** The user describes a large feature — the AI returns a list of 3–7 smaller tasks that are immediately created as cards in the "To Do" column.
 
-### 5. Daily standup / board summary
-A "Summarize Board" button — the AI looks at all columns and generates a text: what is done, what is in progress, what is blocked.
+**Why it matters:** Large monolithic tasks block progress and hide complexity. Decomposition makes work visible and parallelizable.
 
-### 6. Task creation and board management via chat ⭐
-A simple chat interface where the user types in natural language:
-- "Create a task: update dependencies, high priority"
-- "Analyze large task X and break it into subtasks"
-- "Show a board summary"
+**Effort:** Low-medium — `propose_subtasks` tool already exists in `ChatCommandHandler`; needs a dedicated UI entry point outside the chat panel.
 
-The AI parses the intent and calls the appropriate API methods. Combines the functionality of items 4 and 5.
+> **Note:** If the chat (#6) is implemented, task breakdown becomes just one chat command: "analyze this task and break it into subtasks." Items 4 and 6 overlap.
+
+---
+
+### 5. Daily Standup / Board Summary
+
+**What:** A "Summarize Board" button — the AI looks at all columns and generates a narrative: what is done, what is in progress, what is blocked.
+
+**Why it matters:** Reading a board takes cognitive effort. A one-paragraph summary lets the team sync in seconds without scanning every card.
+
+**Effort:** Very low — already implemented as `GET /api/boards/{id}/summary` and `SummarizeBoardModal`.
+
+---
+
+### 6. Task Creation and Board Management via Chat ⭐
+
+**What:** A chat interface where the user types in natural language — "Create a task: update dependencies, high priority", "Move all critical tasks to In Progress", "Show a board summary" — and the AI executes the action via tool calls.
+
+**Why it matters:** Replaces multiple UI clicks with a single natural-language instruction. Combines items 4 and 5, and scales to any future action without new UI.
+
+**Effort:** Low — already implemented as `POST /api/boards/{id}/chat` with 6 tools and `ChatPanel` in the frontend.
 
 ---
 
 ## Hard
 
-### 7. Overload analysis
-The AI checks how many Critical/High tasks are in "In Progress" and warns: "You have 5 critical tasks running simultaneously — I recommend revisiting priorities."
+### 7. Overload Analysis
+
+**What:** The AI checks how many Critical/High tasks are in "In Progress" and warns: "You have 5 critical tasks running simultaneously — I recommend revisiting priorities."
+
+**Why it matters:** WIP overload is invisible until it causes a missed deadline. Proactive flagging surfaces the problem before it becomes urgent.
+
+**Effort:** Medium — needs a dedicated endpoint or a new chat tool; UI notification component.
+
+---
+
+## Ideas from Analysis Session (2026-05-18)
+
+Generated by analyzing the current codebase: chat tool-use loop, MCP server, stateless single-turn API.
+
+---
+
+### 8. Persistent Chat History
+
+**What:** Store conversation turns server-side (new `ChatSession` entity), send the full history on each `/api/boards/{id}/chat` request.
+
+**Why it matters:** Every message is currently stateless — the assistant forgets what was just said. Real multi-turn memory makes the chat dramatically more useful ("remember that auth task we discussed? add two more subtasks to it").
+
+**Effort:** Low-medium — new table + session ID added to the request/response.
+
+---
+
+### 9. Streaming Chat Responses (SSE)
+
+**What:** Switch `POST /boards/{id}/chat` to a Server-Sent Events endpoint using `anthropic.Messages.StreamClaudeMessageAsync`. The frontend renders tokens as they arrive.
+
+**Why it matters:** The current UX shows "Thinking…" for several seconds with zero feedback. Streaming makes the assistant feel instant and responsive.
+
+**Effort:** Low — Anthropic.SDK already supports streaming; SSE on ASP.NET Core is straightforward.
+
+---
+
+### 10. Prompt Caching
+
+**What:** Add `cache_control: { type: "ephemeral" }` to the system prompt block and board context in `ChatCommandHandler`. The board state is the largest token chunk and is identical across all iterations of the tool-use loop.
+
+**Why it matters:** Pure cost and latency improvement — the same board context is re-sent on every loop iteration. Caching it cuts API spend and speeds up multi-tool responses.
+
+**Effort:** Very low — one SDK parameter change per message block.
+
+---
+
+### 11. Extended Chat Tools
+
+**What:** Add new tools to `ChatCommandHandler.BuildTools()`:
+- **`reorder_tasks`** — sort tasks within a column by priority or a given criterion
+- **`create_column` / `rename_column`** — manage board structure via chat
+- **`bulk_move_tasks`** — move multiple tasks matching a filter in one instruction
+- **`find_stale_tasks`** — return tasks that haven't moved based on `CreatedAt` age
+
+**Why it matters:** The current 6 tools only cover individual task CRUD. Column management and bulk actions are common operations that users have to do manually today.
+
+**Effort:** Low — all follow the same tool registration pattern as existing tools in `BuildTools()`.
+
+---
+
+### 12. Task Auto-Enrichment ("AI Enhance" Button)
+
+**What:** An "AI Enhance" button in `CreateTaskModal` and `EditTaskModal`. The user types only a title; one Haiku call returns a description and suggested priority, pre-filled for review before saving. New endpoint: `POST /api/boards/{id}/tasks/enrich`.
+
+**Why it matters:** Combines #1, #2, and #3 into a single interaction at the exact moment the user is already creating a task — no context switch needed.
+
+**Effort:** Low — single Haiku call, small UI addition to existing modals.
+
+---
+
+### 13. Board Health Check Panel
+
+**What:** New endpoint `GET /api/boards/{id}/health` — Haiku returns structured JSON flagging: columns exceeding a WIP threshold, Critical tasks stuck in early columns, tasks missing descriptions, empty columns. Displayed as a collapsible section in `AIToolsPanel`.
+
+**Why it matters:** Surfaces board problems proactively instead of waiting for the user to notice them. Complements the daily summary (#5) with actionable diagnostics.
+
+**Effort:** Medium — structured output prompt + new UI component in `AIToolsPanel`.
+
+---
+
+### 14. AI Sprint Planning via Chat
+
+**What:** New `plan_sprint` tool in `ChatCommandHandler`: proposes moving a prioritized set of To Do tasks to In Progress and shows a confirmation card before executing. Triggered by natural language: "plan a sprint for next week".
+
+**Why it matters:** Sprint planning is a recurring, high-effort activity. AI can draft a reasonable proposal in seconds that the user reviews and adjusts.
+
+**Effort:** Low-medium — the propose/confirm card pattern is already built in the frontend; only the tool logic is new.
+
+---
+
+### 15. Extended MCP Tools
+
+**What:** Add to `FlowBoardMCP/src/tools/`:
+- **`create_column`** / **`delete_column`** / **`reorder_columns`** — board structure management for agents
+- **`bulk_create_tasks`** — create N tasks in one call
+- **`search_tasks`** — filter by keyword, column, or priority
+- **`get_stale_tasks`** — tasks older than N days not in a Done column
+
+**Why it matters:** Claude Desktop and Cursor can already read the board and manage tasks, but cannot modify board structure or do bulk operations — limiting what agents can automate end-to-end.
+
+**Effort:** Low per tool — the registration pattern in `registerTaskTools` / `registerBoardTools` is already established.
+
+---
+
+### 16. Duplicate / Similarity Detection
+
+**What:** Before creating a task (via chat or UI), a Haiku call checks if a semantically similar task already exists and warns: "Task #12 'Setup CI pipeline' looks similar — create anyway?"
+
+**Why it matters:** Boards accumulate near-duplicate tasks over time, especially when multiple people add tasks independently. Early detection prevents confusion.
+
+**Effort:** Medium — requires a "are these similar?" prompt with the full task list as context, or embedding-based comparison.
+
+---
+
+### 17. AI Retrospective Generator
+
+**What:** New endpoint `POST /api/boards/{id}/retrospective` — loads Done-column tasks and generates a Markdown retrospective: completed work, blockers encountered, recommendations for the next cycle.
+
+**Why it matters:** A natural companion to the daily standup summary (#5). Closes the loop on a sprint without requiring anyone to manually compile what was done.
+
+**Effort:** Low — same pattern as `SummarizeBoardQueryHandler`, different prompt.
+
+---
+
+### 18. GitHub / External Webhook → Task Creation
+
+**What:** New endpoint `POST /api/webhooks/github`. Claude parses incoming GitHub issue/PR event payloads and decides: create a task, update an existing one, or ignore. Extensible to Slack messages or generic webhooks.
+
+**Why it matters:** Eliminates manual copy-paste between GitHub Issues and the board. Keeps FlowBoard in sync with where engineering work is actually tracked.
+
+**Effort:** Medium-high — webhook auth, event-to-task mapping logic, new endpoint.
+
+---
+
+### 19. Agentic Background Monitor
+
+**What:** A scheduled agent (via Claude Code `/schedule` or a hosted background service) that reads the board via the MCP server, identifies issues (stale tasks, WIP violations, missing descriptions), and posts a SignalR notification to the frontend or creates remediation tasks automatically.
+
+**Why it matters:** Moves from reactive (user asks) to proactive (AI notices and acts). The MCP server already gives agents full read/write access — this wires them to a trigger.
+
+**Effort:** Medium — MCP server already enables this for Claude Desktop users; backend scheduling requires a hosted worker or external cron.
