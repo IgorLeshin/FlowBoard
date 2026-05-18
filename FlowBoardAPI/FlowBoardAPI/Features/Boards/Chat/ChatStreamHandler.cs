@@ -45,11 +45,11 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
         var tasksStr = string.Join("; ", tasksContext);
 
         var systemPrompt = $"""
-            You are a project board assistant for FlowBoard. Respond only in English.
+            You are a project board assistant for FlowBoard. Communicate with the user in English, but task titles and descriptions may be in any language the user requests.
             Available columns: {columnsContext}.
-            Tasks on the board: {(string.IsNullOrEmpty(tasksStr) ? "(empty)" : tasksStr)}.
+            Tasks on the board (format — id: title (column)): {(string.IsNullOrEmpty(tasksStr) ? "(empty)" : tasksStr)}.
             When creating a task without specifying a column, use the first column (id={firstColumnId}).
-            Use the provided tools to perform actions. After completing an action, briefly confirm the result.
+            You already have the full task list above — use task IDs from it directly. Do not call get_board_summary before acting.
             """;
 
         var tools = BuildTools();
@@ -68,7 +68,8 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
             System = [new SystemMessage(systemPrompt)],
             Tools = tools,
             Messages = messages,
-            Stream = true
+            Stream = true,
+            ToolChoice = new ToolChoice { Type = ToolChoiceType.Any }
         };
 
         try
@@ -87,6 +88,9 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
 
                 var assistantMessage = new Message(outputs);
                 messages.Add(assistantMessage);
+
+                // After the first tool-forced turn, let the model choose freely
+                parameters.ToolChoice = new ToolChoice { Type = ToolChoiceType.Auto };
 
                 var toolUses = assistantMessage.Content.OfType<ToolUseContent>().ToList();
                 if (!toolUses.Any())
