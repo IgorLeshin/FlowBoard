@@ -7,6 +7,7 @@ import { createBoardConnection } from "../api/signalr";
 import { KanbanColumn } from "./KanbanColumn";
 import { CreateTaskModal } from "./CreateTaskModal";
 import { EditTaskModal } from "./EditTaskModal";
+import { TaskDetailModal } from "./TaskDetailModal";
 import { TaskCard } from "./TaskCard";
 import { UndoToastStack } from "./UndoToastStack";
 import { AIToolsPanel } from "./AIToolsPanel";
@@ -22,10 +23,13 @@ export function BoardPage() {
 
   const [createColumnId, setCreateColumnId] = useState<number | null>(null);
   const [editTask, setEditTask] = useState<Task | null>(null);
+  const [detailTaskId, setDetailTaskId] = useState<number | null>(null);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
   const [pendingDeletions, setPendingDeletions] = useState<Map<number, PendingDeletion>>(new Map());
 
   const isDraggingRef = useRef(false);
+  // Suppresses the click that some browsers fire on the card right after a drag ends.
+  const justDraggedRef = useRef(false);
   const pendingTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const pendingIdsRef = useRef<Set<number>>(new Set());
 
@@ -80,6 +84,8 @@ export function BoardPage() {
 
   const handleDragEnd = async (event: DragEndEvent) => {
     isDraggingRef.current = false;
+    justDraggedRef.current = true;
+    setTimeout(() => { justDraggedRef.current = false; }, 0);
     setActiveTask(null);
     const { active, over } = event;
     if (!over || !board) return;
@@ -132,6 +138,9 @@ export function BoardPage() {
     const task = board?.columns.flatMap((c) => c.tasks).find((t) => t.id === taskId);
     if (!task) return;
 
+    // Clear the preview so that undoing the delete doesn't reopen it.
+    setDetailTaskId((id) => (id === taskId ? null : id));
+
     setBoard((prev) => {
       if (!prev) return prev;
       return {
@@ -180,6 +189,16 @@ export function BoardPage() {
     setBoard(fresh);
   };
 
+  const handleOpenTask = (task: Task) => {
+    if (justDraggedRef.current) return;
+    setDetailTaskId(task.id);
+  };
+
+  // Read the previewed task from live board state so edits, moves and SignalR updates show up immediately.
+  const detailColumn = board?.columns.find((c) => c.tasks.some((t) => t.id === detailTaskId));
+  // If the task disappears (deleted elsewhere / via AI chat), detailTask is undefined and the preview simply doesn't render.
+  const detailTask = detailColumn?.tasks.find((t) => t.id === detailTaskId);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-screen bg-gray-100">
@@ -215,6 +234,7 @@ export function BoardPage() {
                 onAddTask={(colId) => setCreateColumnId(colId)}
                 onEditTask={(task) => setEditTask(task)}
                 onDeleteTask={handleDeleteTask}
+                onOpenTask={handleOpenTask}
               />
             ))}
           </div>
@@ -239,6 +259,16 @@ export function BoardPage() {
           columnId={createColumnId}
           onCreated={handleTaskCreated}
           onClose={() => setCreateColumnId(null)}
+        />
+      )}
+
+      {detailTask && !editTask && (
+        <TaskDetailModal
+          task={detailTask}
+          columnName={detailColumn?.name}
+          onEdit={(task) => setEditTask(task)}
+          onDelete={handleDeleteTask}
+          onClose={() => setDetailTaskId(null)}
         />
       )}
 

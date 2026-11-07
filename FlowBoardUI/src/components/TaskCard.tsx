@@ -13,9 +13,10 @@ interface Props {
   task: Task;
   onEdit: (task: Task) => void;
   onDelete: (taskId: number) => void;
+  onOpen?: (task: Task) => void;
 }
 
-export function TaskCard({ task, onEdit, onDelete }: Props) {
+export function TaskCard({ task, onEdit, onDelete, onOpen }: Props) {
   const { attributes, listeners, setNodeRef, transform, isDragging } =
     useDraggable({
       id: `task-${task.id}`,
@@ -33,15 +34,23 @@ export function TaskCard({ task, onEdit, onDelete }: Props) {
       style={style}
       {...listeners}
       {...attributes}
-      className="bg-white rounded-lg border border-gray-200 p-3 shadow-sm cursor-grab active:cursor-grabbing select-none"
+      onClick={() => onOpen?.(task)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget) onOpen?.(task);
+      }}
+      title="Click to view details"
+      className="bg-white rounded-lg border border-gray-200 p-3 shadow-sm cursor-grab active:cursor-grabbing select-none hover:border-blue-300 hover:shadow transition-[border-color,box-shadow]"
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="flex-1 font-medium text-gray-800 text-sm leading-snug">
+        <span className="flex-1 min-w-0 font-medium text-gray-800 text-sm leading-snug line-clamp-3 break-words">
           {task.title}
         </span>
         <div className="flex gap-1 shrink-0">
           <button
-            onClick={() => onEdit(task)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(task);
+            }}
             onPointerDown={(e) => e.stopPropagation()}
             className="text-gray-400 hover:text-blue-500 text-xs px-1 transition-colors cursor-pointer"
             title="Edit"
@@ -49,7 +58,10 @@ export function TaskCard({ task, onEdit, onDelete }: Props) {
             ✎
           </button>
           <button
-            onClick={() => onDelete(task.id)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(task.id);
+            }}
             onPointerDown={(e) => e.stopPropagation()}
             className="text-gray-400 hover:text-red-500 text-xs px-1 transition-colors cursor-pointer"
             title="Delete"
@@ -59,7 +71,7 @@ export function TaskCard({ task, onEdit, onDelete }: Props) {
         </div>
       </div>
       {task.description && (
-        <p className="text-gray-500 text-xs mt-1 line-clamp-2">
+        <p className="text-gray-500 text-xs mt-1 line-clamp-2 break-words">
           {task.description}
         </p>
       )}

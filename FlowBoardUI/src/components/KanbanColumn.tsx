@@ -7,9 +7,10 @@ interface Props {
   onAddTask: (columnId: number) => void;
   onEditTask: (task: Task) => void;
   onDeleteTask: (taskId: number) => void;
+  onOpenTask: (task: Task) => void;
 }
 
-export function KanbanColumn({ column, onAddTask, onEditTask, onDeleteTask }: Props) {
+export function KanbanColumn({ column, onAddTask, onEditTask, onDeleteTask, onOpenTask }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: `column-${column.id}` });
 
   return (
@@ -35,6 +36,7 @@ export function KanbanColumn({ column, onAddTask, onEditTask, onDeleteTask }: Pr
             task={task}
             onEdit={onEditTask}
             onDelete={onDeleteTask}
+            onOpen={onOpenTask}
           />
         ))}
       </div>
