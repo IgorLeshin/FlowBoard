@@ -32,9 +32,11 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
         var orderedColumns = board.Columns.OrderBy(c => c.Order).ToList();
         var firstColumnId = orderedColumns.FirstOrDefault()?.Id ?? 0;
 
-        var columnsContext = string.Join(", ", orderedColumns.Select(c => $"{c.Id}: {c.Name}"));
+        var columnsContext = AiLimits.Truncate(
+            string.Join(", ", orderedColumns.Select(c => $"{c.Id}: {AiLimits.Truncate(c.Name, BoardTextLimits.ColumnNameMaxLength)}")),
+            AiLimits.ChatContextColumnsMaxChars);
         var tasksContext = orderedColumns
-            .SelectMany(c => c.Tasks.Select(t => $"{t.Id}: {t.Title} ({c.Name})"))
+            .SelectMany(c => c.Tasks.Select(t => $"{t.Id}: {AiLimits.Truncate(t.Title, BoardTextLimits.TitleMaxLength)} ({c.Name})"))
             .Take(20);
         var tasksStr = string.Join("; ", tasksContext);
 
@@ -75,7 +77,7 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
 
         // Blast-radius cap: bound how many tool actions a single user turn can trigger,
         // so one message cannot mutate the entire board (e.g. "move every task to Done").
-        const int MaxToolCallsPerTurn = 10;
+        const int MaxToolCallsPerTurn = AiLimits.MaxToolCallsPerTurn;
         var toolCallsUsed = 0;
 
         while (true)
@@ -133,6 +135,9 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
         var priority = input?["priority"]?.GetValue<string>() ?? "Medium";
         var columnId = input?["columnId"]?.GetValue<int>() ?? defaultColumnId;
 
+        if (BoardTextLimits.Validate(title, description) is { } createError) return createError;
+
+
         var task = await mediator.Send(new CreateTaskCommand(title, description, priority, columnId), ct);
         return task is null ? "Error: column not found" : $"Task created: \"{task.Title}\"";
     }
@@ -169,6 +174,9 @@ public class ChatCommandHandler(AppDbContext db, AnthropicClient anthropic, IMed
         var title       = titleNode?.GetValue<string>() ?? task.Title;
         var description = descriptionNode?.GetValue<string>() ?? task.Description;
         var priority    = input?["priority"]?.GetValue<string>() ?? task.Priority.ToString();
+
+        if (BoardTextLimits.Validate(title, description) is { } updateError) return updateError;
+
 
         var result = await mediator.Send(new UpdateTaskCommand(title, description, priority, taskId), ct);
         return result is null

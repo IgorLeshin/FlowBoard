@@ -75,6 +75,23 @@ export type ChatStreamEvent =
   | { event: "done";      data: ChatResponse }
   | { event: "error";     data: { message: string } };
 
+/** Must match ChatRequest.MaxMessageLength on the API. */
+export const CHAT_MAX_MESSAGE_LENGTH = 2000;
+
+/** Must match BoardTextLimits on the API (FlowBoardAPI/Features/BoardTextLimits.cs). */
+export const TASK_TITLE_MAX_LENGTH = 200;
+export const TASK_DESCRIPTION_MAX_LENGTH = 2000;
+
+export const AI_RATE_LIMIT_MESSAGE = "AI request limit reached. Please try again later.";
+
+/** Thrown when the API's AI rate limit (HTTP 429: per-minute or daily cap) is hit. */
+export class RateLimitError extends Error {
+  constructor() {
+    super(AI_RATE_LIMIT_MESSAGE);
+    this.name = "RateLimitError";
+  }
+}
+
 export async function* streamChatMessage(
   boardId: number,
   message: string,
@@ -88,6 +105,7 @@ export async function* streamChatMessage(
     signal,
   });
 
+  if (response.status === 429) throw new RateLimitError();
   if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
 
   const reader = response.body.getReader();

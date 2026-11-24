@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FlowBoardAPI.Features.Boards.Chat;
 
-public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMediator mediator)
+public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMediator mediator, ILogger<ChatStreamHandler> logger)
 {
     private static readonly JsonSerializerOptions _camelCase = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -38,12 +38,14 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
         var orderedColumns = board.Columns.OrderBy(c => c.Order).ToList();
         var firstColumnId = orderedColumns.FirstOrDefault()?.Id ?? 0;
 
-        var columnsContext = string.Join(", ", orderedColumns.Select(c => $"{c.Id}: {c.Name}"));
+        var columnsContext = AiLimits.Truncate(
+            string.Join(", ", orderedColumns.Select(c => $"{c.Id}: {AiLimits.Truncate(c.Name, BoardTextLimits.ColumnNameMaxLength)}")),
+            AiLimits.ChatContextColumnsMaxChars);
         var tasksContext = orderedColumns
             .SelectMany(c => c.Tasks.Select(t =>
             {
-                var desc = string.IsNullOrWhiteSpace(t.Description) ? "" : $" — {t.Description}";
-                return $"{t.Id}: {t.Title}{desc} ({c.Name})";
+                var desc = string.IsNullOrWhiteSpace(t.Description) ? "" : $" — {AiLimits.Truncate(t.Description, AiLimits.ChatContextDescriptionMaxChars)}";
+                return $"{t.Id}: {AiLimits.Truncate(t.Title, BoardTextLimits.TitleMaxLength)}{desc} ({c.Name})";
             }))
             .Take(20);
         var tasksStr = string.Join("; ", tasksContext);
@@ -85,7 +87,7 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
 
         // Blast-radius cap: bound how many tool actions a single user turn can trigger,
         // so one message cannot mutate the entire board (e.g. "move every task to Done").
-        const int MaxToolCallsPerTurn = 10;
+        const int MaxToolCallsPerTurn = AiLimits.MaxToolCallsPerTurn;
         var toolCallsUsed = 0;
 
         try
@@ -158,7 +160,9 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
         }
         catch (Exception ex)
         {
-            try { await WriteSse(httpResponse, "error", new { message = ex.Message }, ct); }
+            // Raw exception text can expose SQL / Anthropic internals — log it, send a generic message.
+            logger.LogError(ex, "Chat stream failed for board {BoardId}", boardId);
+            try { await WriteSse(httpResponse, "error", new { message = "An internal error occurred. Please try again." }, ct); }
             catch { /* response may already be closed */ }
         }
     }
@@ -179,6 +183,9 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
         var description = input?["description"]?.GetValue<string>();
         var priority    = input?["priority"]?.GetValue<string>() ?? "Medium";
         var columnId    = input?["columnId"]?.GetValue<int>() ?? defaultColumnId;
+
+        if (BoardTextLimits.Validate(title, description) is { } createError) return createError;
+
 
         var task = await mediator.Send(new CreateTaskCommand(title, description, priority, columnId), ct);
         return task is null ? "Error: column not found" : $"Task created: \"{task.Title}\"";
@@ -216,6 +223,9 @@ public class ChatStreamHandler(AppDbContext db, AnthropicClient anthropic, IMedi
         var title       = titleNode?.GetValue<string>() ?? task.Title;
         var description = descriptionNode?.GetValue<string>() ?? task.Description;
         var priority    = input?["priority"]?.GetValue<string>() ?? task.Priority.ToString();
+
+        if (BoardTextLimits.Validate(title, description) is { } updateError) return updateError;
+
 
         var result = await mediator.Send(new UpdateTaskCommand(title, description, priority, taskId), ct);
         return result is null

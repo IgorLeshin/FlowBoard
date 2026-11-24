@@ -1,9 +1,11 @@
+using System.ComponentModel.DataAnnotations;
 using FlowBoardAPI.Features.Boards.Chat;
 using FlowBoardAPI.Features.Boards.GetBoard;
 using FlowBoardAPI.Features.Boards.ReorderColumns;
 using FlowBoardAPI.Features.Boards.SummarizeBoard;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace FlowBoardAPI.Controllers;
 
@@ -26,6 +28,7 @@ public class BoardsController(IMediator mediator, ChatStreamHandler chatStreamHa
     }
 
     [HttpGet("{id:int}/summary")]
+    [EnableRateLimiting(RateLimitPolicies.Ai)]
     public async Task<IActionResult> SummarizeBoard(int id)
     {
         var result = await mediator.Send(new SummarizeBoardQuery(id));
@@ -33,6 +36,7 @@ public class BoardsController(IMediator mediator, ChatStreamHandler chatStreamHa
     }
 
     [HttpPost("{id:int}/chat")]
+    [EnableRateLimiting(RateLimitPolicies.Ai)]
     public async Task<IActionResult> Chat(int id, [FromBody] ChatRequest request)
     {
         var result = await mediator.Send(new ChatCommand(id, request.Message));
@@ -40,8 +44,14 @@ public class BoardsController(IMediator mediator, ChatStreamHandler chatStreamHa
     }
 
     [HttpPost("{id:int}/chat/stream")]
+    [EnableRateLimiting(RateLimitPolicies.Ai)]
     public async Task ChatStream(int id, [FromBody] ChatRequest request, CancellationToken ct)
         => await chatStreamHandler.StreamAsync(id, request.Message, Response, ct);
 }
 
-public record ChatRequest(string Message);
+// [ApiController] rejects requests that fail these checks with 400 before any Anthropic call is made.
+public record ChatRequest(
+    [Required, StringLength(ChatRequest.MaxMessageLength, MinimumLength = 1)] string Message)
+{
+    public const int MaxMessageLength = 2000;
+}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Priority, Task } from "../types";
-import { updateTask } from "../api/client";
+import { updateTask, TASK_TITLE_MAX_LENGTH, TASK_DESCRIPTION_MAX_LENGTH } from "../api/client";
 
 interface Props {
   task: Task;
@@ -53,6 +53,7 @@ export function EditTaskModal({ task, onUpdated, onClose }: Props) {
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              maxLength={TASK_TITLE_MAX_LENGTH}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
             />
           </div>
@@ -63,6 +64,7 @@ export function EditTaskModal({ task, onUpdated, onClose }: Props) {
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              maxLength={TASK_DESCRIPTION_MAX_LENGTH}
               rows={3}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 resize-none"
             />

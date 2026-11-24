@@ -44,7 +44,9 @@ services:
       context: ./FlowBoardMCP
     environment:
       FLOWBOARD_API_URL: "http://api:8080"
-      MCP_API_KEY: "${MCP_API_KEY}"
+      MCP_API_KEY: "${MCP_API_KEY:-}"
+      # Server is fail-closed: without MCP_API_KEY it exits unless this is explicitly "true" (local dev only).
+      MCP_ALLOW_UNAUTHENTICATED: "${MCP_ALLOW_UNAUTHENTICATED:-false}"
       PORT: "3000"
     ports:
       - "3001:3000"

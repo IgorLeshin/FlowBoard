@@ -55,6 +55,13 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
         sb.AppendLine($"Board: {board.Name}");
         sb.AppendLine();
 
+        // Cost guard: board text is user-controlled, so the prompt is capped at SummaryContextMaxChars.
+        // Once the budget is spent, remaining columns/tasks are only counted, so the model still knows they exist.
+        var budgetStart = sb.Length;
+        var omittedTasks = 0;
+        var omittedColumns = 0;
+        bool Fits(string entry) => sb.Length - budgetStart + entry.Length <= AiLimits.SummaryContextMaxChars;
+
         foreach (var column in board.Columns)
         {
             var tasks = column.Tasks
@@ -62,7 +69,14 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
                 .ThenByDescending(t => t.CreatedAt)
                 .ToList();
 
-            sb.AppendLine($"=== {column.Name} ({tasks.Count} task(s)) ===");
+            var header = $"=== {AiLimits.Truncate(column.Name, BoardTextLimits.ColumnNameMaxLength)} ({tasks.Count} task(s)) ==={Environment.NewLine}";
+            if (!Fits(header))
+            {
+                omittedColumns++;
+                omittedTasks += tasks.Count;
+                continue;
+            }
+            sb.Append(header);
 
             if (tasks.Count == 0)
             {
@@ -72,14 +86,20 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
             {
                 foreach (var task in tasks)
                 {
-                    sb.AppendLine($"- {task.Title} [{task.Priority}]");
+                    var entry = $"- {AiLimits.Truncate(task.Title, BoardTextLimits.TitleMaxLength)} [{task.Priority}]{Environment.NewLine}";
                     if (!string.IsNullOrWhiteSpace(task.Description))
-                        sb.AppendLine($"  {task.Description}");
+                        entry += $"  {AiLimits.Truncate(task.Description, BoardTextLimits.DescriptionMaxLength)}{Environment.NewLine}";
+
+                    if (Fits(entry)) sb.Append(entry);
+                    else omittedTasks++;
                 }
             }
 
             sb.AppendLine();
         }
+
+        if (omittedTasks > 0 || omittedColumns > 0)
+            sb.AppendLine($"(Board too large to list in full: {omittedTasks} more task(s) and {omittedColumns} more column(s) omitted.)");
 
         sb.AppendLine("</board_data>");
         sb.AppendLine();

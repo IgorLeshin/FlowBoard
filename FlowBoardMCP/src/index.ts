@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response, type NextFunction } from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -15,11 +16,31 @@ if (!FLOWBOARD_API_URL) {
   process.exit(1);
 }
 
+// Fail closed: a missing key must not silently turn the network server into an open endpoint.
+// Unauthenticated mode requires an explicit opt-in (local development only).
+const ALLOW_UNAUTHENTICATED = process.env.MCP_ALLOW_UNAUTHENTICATED === "true";
+if (!MCP_API_KEY && !ALLOW_UNAUTHENTICATED) {
+  console.error(
+    "ERROR: MCP_API_KEY environment variable is required. " +
+      "Set MCP_ALLOW_UNAUTHENTICATED=true to run without authentication (local development only)."
+  );
+  process.exit(1);
+}
+
+// Compare SHA-256 digests so timingSafeEqual gets equal-length buffers and the key length is not leaked.
+const sha256 = (value: string): Buffer => createHash("sha256").update(value, "utf8").digest();
+const expectedKeyDigest = MCP_API_KEY ? sha256(MCP_API_KEY) : undefined;
+
 const app = express();
 app.use(express.json());
 
 function requireApiKey(req: Request, res: Response, next: NextFunction): void {
-  if (MCP_API_KEY && req.headers["x-mcp-api-key"] !== MCP_API_KEY) {
+  if (!expectedKeyDigest) {
+    next(); // explicit MCP_ALLOW_UNAUTHENTICATED=true
+    return;
+  }
+  const provided = req.headers["x-mcp-api-key"];
+  if (typeof provided !== "string" || !timingSafeEqual(sha256(provided), expectedKeyDigest)) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
@@ -74,7 +95,7 @@ app.post("/mcp", requireApiKey, async (req: Request, res: Response) => {
 
 app.listen(PORT, () => {
   console.log(`FlowBoardMCP listening on port ${PORT}`);
-  if (!MCP_API_KEY) {
-    console.warn("WARN: MCP_API_KEY is not set — server is unauthenticated");
+  if (!expectedKeyDigest) {
+    console.warn("WARN: MCP_ALLOW_UNAUTHENTICATED=true — server is unauthenticated (local development only)");
   }
 });

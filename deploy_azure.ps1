@@ -10,6 +10,9 @@ if (Test-Path $SECRETS_FILE) {
 } else {
     Write-Host "WARN: deploy-secrets.ps1 not found — Anthropic key will not be updated" -ForegroundColor Yellow
 }
+if (-not $MCP_API_KEY) {
+    Write-Host "WARN: `$MCP_API_KEY not set — on a fresh deploy the MCP container will refuse to start (fail-closed)" -ForegroundColor Yellow
+}
 
 $APP_API      = "api"
 $APP_FRONTEND = "frontend"

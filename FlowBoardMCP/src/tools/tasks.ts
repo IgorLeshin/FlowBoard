@@ -4,13 +4,15 @@ import type { ApiClient } from "../api/client.js";
 
 const PRIORITY = ["Low", "Medium", "High", "Critical"] as const;
 
+// Must match BoardTextLimits on the API (title 200, description 2000 characters).
+
 export function registerTaskTools(server: McpServer, api: ApiClient): void {
   server.tool(
     "create_task",
     "Creates a new task on the FlowBoard in the specified column.",
     {
-      title: z.string().min(1).describe("Task title"),
-      description: z.string().optional().describe("Optional task description"),
+      title: z.string().min(1).max(200).describe("Task title"),
+      description: z.string().max(2000).optional().describe("Optional task description"),
       priority: z.enum(PRIORITY).default("Medium").describe("Task priority: Low, Medium, High, or Critical"),
       columnId: z.number().int().positive().describe("ID of the column to place the task in — use get_board to find column IDs"),
     },
@@ -29,8 +31,8 @@ export function registerTaskTools(server: McpServer, api: ApiClient): void {
     "Updates an existing task's title, description, and/or priority. All three fields (title, description, priority) are sent to the server — call get_board first to read current values for any field you do not intend to change.",
     {
       taskId: z.number().int().positive().describe("ID of the task to update"),
-      title: z.string().min(1).describe("Task title (required — pass the existing value to keep it unchanged)"),
-      description: z.string().optional().describe("Task description (omit to clear)"),
+      title: z.string().min(1).max(200).describe("Task title (required — pass the existing value to keep it unchanged)"),
+      description: z.string().max(2000).optional().describe("Task description (omit to clear)"),
       priority: z.enum(PRIORITY).default("Medium").describe("Task priority (required — pass the existing value to keep it unchanged)"),
     },
     async ({ taskId, title, description, priority }) => ({

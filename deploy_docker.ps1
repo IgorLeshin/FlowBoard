@@ -24,6 +24,17 @@ if ($LASTEXITCODE -ne 0) {
 }
 Ok "Docker is running"
 
+# ── 0a. MCP API key (the MCP server refuses to start without one) ───────────
+$SECRETS_FILE = "$PSScriptRoot\deploy-secrets.ps1"
+if (-not $env:MCP_API_KEY -and (Test-Path $SECRETS_FILE)) {
+    . $SECRETS_FILE
+    if ($MCP_API_KEY) { $env:MCP_API_KEY = $MCP_API_KEY }
+}
+if (-not $env:MCP_API_KEY -and $env:MCP_ALLOW_UNAUTHENTICATED -ne "true") {
+    Write-Host "    WARN: MCP_API_KEY not set — the 'mcp' container will exit on startup." -ForegroundColor Yellow
+    Write-Host "          Define `$MCP_API_KEY in deploy-secrets.ps1, or set `$env:MCP_ALLOW_UNAUTHENTICATED='true' for local dev." -ForegroundColor Yellow
+}
+
 # ── 1. Stop any running containers ──────────────────────────────────────────
 Step "Stopping existing containers"
 docker compose -f "$PSScriptRoot\docker-compose.yml" down

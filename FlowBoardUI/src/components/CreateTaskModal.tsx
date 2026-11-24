@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Priority, Task } from "../types";
-import { createTask } from "../api/client";
+import { createTask, TASK_TITLE_MAX_LENGTH, TASK_DESCRIPTION_MAX_LENGTH } from "../api/client";
 
 interface Props {
   columnId: number;
@@ -54,6 +54,7 @@ export function CreateTaskModal({ columnId, onCreated, onClose }: Props) {
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              maxLength={TASK_TITLE_MAX_LENGTH}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
               placeholder="Task title"
             />
@@ -65,6 +66,7 @@ export function CreateTaskModal({ columnId, onCreated, onClose }: Props) {
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              maxLength={TASK_DESCRIPTION_MAX_LENGTH}
               rows={3}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 resize-none"
               placeholder="Optional description"

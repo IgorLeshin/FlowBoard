@@ -30,3 +30,4 @@ Thumbs.db
 
 # Секреты деплоя — не коммитить
 deploy-secrets.ps1
+deploy-vars.ps1

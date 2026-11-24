@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { getBoardSummary } from "../api/client";
+import { isAxiosError } from "axios";
+import { getBoardSummary, AI_RATE_LIMIT_MESSAGE } from "../api/client";
 
 interface Props {
   boardId: number;
@@ -28,7 +29,13 @@ export function SummarizeBoardModal({ boardId, onClose }: Props) {
   useEffect(() => {
     getBoardSummary(boardId)
       .then((data) => setSummary(data.summary))
-      .catch(() => setError("Failed to get summary. Check your API key and try again."))
+      .catch((err) =>
+        setError(
+          isAxiosError(err) && err.response?.status === 429
+            ? AI_RATE_LIMIT_MESSAGE
+            : "Failed to get summary. Check your API key and try again."
+        )
+      )
       .finally(() => setLoading(false));
   }, [boardId]);
 

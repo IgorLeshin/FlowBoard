@@ -54,7 +54,7 @@ docker compose down         # stop and remove containers
 | `health_check_azure.ps1` | Verify the live Azure deployment: checks frontend HTTP 200, API `/api/boards/1`, SignalR negotiate, and replica status via Azure CLI. Requires `deploy-vars.ps1` and an active `az login`. |
 
 `deploy_azure.ps1` requires two sibling files that are **not committed**:
-- `deploy-vars.ps1` — defines `$ACR_NAME`, `$ACR_SERVER`, `$RG` (resource group).
+- `deploy-vars.ps1` — defines `$ACR_NAME`, `$ACR_SERVER`, `$RG` (resource group); git-ignored, copy from `deploy-vars.example.ps1`.
 - `deploy-secrets.ps1` (optional) — defines `$ANTHROPIC_API_KEY` and `$MCP_API_KEY`; if absent, keys are not updated on deploy.
 
 ## Architecture
@@ -98,6 +98,16 @@ Features/
     ├── MoveTask/           ← MoveTaskCommand + Handler (int targetColumnId)
     └── DeleteTask/         ← DeleteTaskCommand + Handler
 ```
+
+#### AI cost guard
+
+Worst-case Anthropic spend is bounded by **requests/day × Claude calls per request × tokens per call**; each factor is capped:
+
+- **Requests** — the three Anthropic-calling endpoints (`/summary`, `/chat`, `/chat/stream`) carry `[EnableRateLimiting(RateLimitPolicies.Ai)]`: a fixed-window burst limit (`RateLimiting:AiRequestsPerMinute`, default 20) plus a daily ceiling enforced by a `GlobalLimiter` that only applies to endpoints with that policy (`RateLimiting:AiRequestsPerDay`, default 300). Both are **global**, not per-IP (behind nginx + Azure envoy the client IP is not trustworthy), in-memory (reset on restart, per replica), and return 429. The Anthropic Console spend limit is the hard backstop.
+- **Calls per request** — `AiLimits.MaxToolCallsPerTurn` = 5 tool executions per chat message (so ≤ 6 Claude calls, plus nested summary calls from `get_board_summary`).
+- **Tokens per call** — `ChatRequest.Message` ≤ 2000 chars; `BoardTextLimits` (`Features/BoardTextLimits.cs`) caps task title 200 / description 2000 / column name 100 chars on create/update (DataAnnotations on the commands for HTTP; `BoardTextLimits.Validate` on the AI tool path, which bypasses MVC validation). Prompt builders also truncate pre-existing data: chat context shows ≤ 20 tasks with description excerpts of `AiLimits.ChatContextDescriptionMaxChars` and a column list capped at `ChatContextColumnsMaxChars`; the summary board text is capped at `AiLimits.SummaryContextMaxChars` (remaining tasks are counted, not listed).
+
+UI mirrors: `CHAT_MAX_MESSAGE_LENGTH`, `TASK_TITLE_MAX_LENGTH`, `TASK_DESCRIPTION_MAX_LENGTH` in `src/api/client.ts`; the MCP zod schemas use the same title/description limits. The streaming handler logs exceptions and sends only a generic `error` SSE message.
 
 #### AI Board Summary (`GET /api/boards/{id}/summary`)
 
@@ -173,7 +183,7 @@ FlowBoardMCP/
   - `POST /mcp` → Streamable HTTP (`StreamableHTTPServerTransport`, stateless) or SSE message relay
 - `stdio.ts` — spawned as a child process by Claude Desktop; communicates via stdin/stdout. **This is the only transport Claude Desktop (MSIX/Store) accepts via its config file.**
 
-**Authentication:** `X-MCP-API-Key` header checked by `requireApiKey` middleware. The key is stored in `deploy-secrets.ps1` (`$MCP_API_KEY`) and injected as a Container App secret on deploy.
+**Authentication:** `X-MCP-API-Key` header checked by `requireApiKey` middleware (constant-time compare). Fail-closed: the HTTP server exits on startup if `MCP_API_KEY` is unset, unless `MCP_ALLOW_UNAUTHENTICATED=true` (local dev only). The key is stored in `deploy-secrets.ps1` (`$MCP_API_KEY`) and injected as a Container App secret on deploy.
 
 **Claude Desktop config** (MSIX install — path differs from non-Store installs):  
 `C:\Users\<user>\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude_desktop_config.json`

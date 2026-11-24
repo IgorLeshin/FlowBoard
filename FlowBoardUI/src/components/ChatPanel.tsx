@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { streamChatMessage, createTask, deleteTask } from "../api/client";
+import { streamChatMessage, createTask, deleteTask, RateLimitError, CHAT_MAX_MESSAGE_LENGTH } from "../api/client";
 import type { ProposedTask, ProposedDeletion } from "../api/client";
 
 type SpeechRecognitionInstance = {
@@ -164,7 +164,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
           if (last?.role === "assistant")
             updated[updated.length - 1] = {
               ...last,
-              text: "AI connection error. Please try again.",
+              text: err instanceof RateLimitError ? err.message : "AI connection error. Please try again.",
               streaming: false,
             };
           return updated;
@@ -333,6 +333,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
         <textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          maxLength={CHAT_MAX_MESSAGE_LENGTH}
           onKeyDown={(e) => {
             if (e.key === "Enter" && e.shiftKey) {
               e.preventDefault();
