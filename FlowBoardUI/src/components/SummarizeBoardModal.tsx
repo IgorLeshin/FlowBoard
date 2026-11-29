@@ -27,16 +27,23 @@ export function SummarizeBoardModal({ boardId, onClose }: Props) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    getBoardSummary(boardId)
+    // Cancel on unmount: StrictMode mounts twice in dev, and closing the modal
+    // should stop a paid request whose result nobody will see.
+    const controller = new AbortController();
+    getBoardSummary(boardId, controller.signal)
       .then((data) => setSummary(data.summary))
-      .catch((err) =>
+      .catch((err) => {
+        if (controller.signal.aborted) return;
         setError(
           isAxiosError(err) && err.response?.status === 429
             ? (typeof err.response.data?.message === "string" ? err.response.data.message : AI_RATE_LIMIT_MESSAGE)
             : "Failed to get summary. Check your API key and try again."
-        )
-      )
-      .finally(() => setLoading(false));
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, [boardId]);
 
   return (

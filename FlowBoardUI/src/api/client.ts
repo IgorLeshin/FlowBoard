@@ -45,8 +45,8 @@ export const reorderColumns = (
     .put(`/api/boards/${boardId}/columns/reorder`, { orderedColumnIds })
     .then(() => undefined);
 
-export const getBoardSummary = (boardId: number): Promise<{ summary: string }> =>
-  api.get<{ summary: string }>(`/api/boards/${boardId}/summary`).then((r) => r.data);
+export const getBoardSummary = (boardId: number, signal?: AbortSignal): Promise<{ summary: string }> =>
+  api.get<{ summary: string }>(`/api/boards/${boardId}/summary`, { signal }).then((r) => r.data);
 
 export interface ProposedTask {
   title: string;
