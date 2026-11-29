@@ -31,3 +31,6 @@ Thumbs.db
 # Deploy secrets — do not commit
 deploy-secrets.ps1
 deploy-vars.ps1
+
+# Claude Code — personal local settings
+.claude/settings.local.json
