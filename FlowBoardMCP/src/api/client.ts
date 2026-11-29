@@ -28,7 +28,8 @@ export interface ApiClient {
   getBoard(): Promise<BoardDto>;
   getBoardSummary(): Promise<{ summary: string }>;
   createTask(data: { title: string; description?: string; priority: string; columnId: number }): Promise<TaskDto>;
-  updateTask(id: number, data: { title: string; description?: string; priority: string }): Promise<TaskDto>;
+  /** Partial update — undefined fields are omitted from the JSON body, so the server keeps their current values. */
+  patchTask(id: number, data: { title?: string; description?: string; priority?: string }): Promise<TaskDto>;
   moveTask(id: number, columnId: number): Promise<TaskDto>;
   deleteTask(id: number): Promise<void>;
 }
@@ -46,8 +47,8 @@ export function createApiClient(baseURL: string): ApiClient {
     createTask: (data) =>
       http.post<TaskDto>("/api/tasks", data).then((r) => r.data),
 
-    updateTask: (id, data) =>
-      http.put<TaskDto>(`/api/tasks/${id}`, data).then((r) => r.data),
+    patchTask: (id, data) =>
+      http.patch<TaskDto>(`/api/tasks/${id}`, data).then((r) => r.data),
 
     // MoveTaskCommand has property ColumnId — body must be { columnId }
     moveTask: (id, columnId) =>

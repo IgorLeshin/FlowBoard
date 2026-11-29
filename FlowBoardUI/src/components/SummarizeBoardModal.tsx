@@ -32,7 +32,7 @@ export function SummarizeBoardModal({ boardId, onClose }: Props) {
       .catch((err) =>
         setError(
           isAxiosError(err) && err.response?.status === 429
-            ? AI_RATE_LIMIT_MESSAGE
+            ? (typeof err.response.data?.message === "string" ? err.response.data.message : AI_RATE_LIMIT_MESSAGE)
             : "Failed to get summary. Check your API key and try again."
         )
       )

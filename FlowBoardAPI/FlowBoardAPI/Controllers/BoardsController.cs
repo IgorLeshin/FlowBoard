@@ -1,8 +1,9 @@
-using System.ComponentModel.DataAnnotations;
+using FlowBoardAPI.Features.Boards;
 using FlowBoardAPI.Features.Boards.Chat;
 using FlowBoardAPI.Features.Boards.GetBoard;
 using FlowBoardAPI.Features.Boards.ReorderColumns;
 using FlowBoardAPI.Features.Boards.SummarizeBoard;
+using FlowBoardAPI.Infrastructure;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -11,7 +12,7 @@ namespace FlowBoardAPI.Controllers;
 
 [ApiController]
 [Route("api/boards")]
-public class BoardsController(IMediator mediator, ChatStreamHandler chatStreamHandler) : ControllerBase
+public class BoardsController(IMediator mediator, ChatStreamHandler chatStreamHandler, IAiBudget budget) : ControllerBase
 {
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetBoard(int id)
@@ -21,6 +22,7 @@ public class BoardsController(IMediator mediator, ChatStreamHandler chatStreamHa
     }
 
     [HttpPut("{boardId:int}/columns/reorder")]
+    [EnableRateLimiting(RateLimitPolicies.Writes)]
     public async Task<IActionResult> ReorderColumns(int boardId, ReorderColumnsCommand command)
     {
         await mediator.Send(command with { BoardId = boardId });
@@ -29,29 +31,28 @@ public class BoardsController(IMediator mediator, ChatStreamHandler chatStreamHa
 
     [HttpGet("{id:int}/summary")]
     [EnableRateLimiting(RateLimitPolicies.Ai)]
-    public async Task<IActionResult> SummarizeBoard(int id)
+    public async Task<IActionResult> SummarizeBoard(int id, CancellationToken ct)
     {
-        var result = await mediator.Send(new SummarizeBoardQuery(id));
-        return result is null ? NotFound() : Ok(result);
-    }
+        if (await budget.IsExhaustedAsync(ct))
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = AiBudget.ExhaustedMessage });
 
-    [HttpPost("{id:int}/chat")]
-    [EnableRateLimiting(RateLimitPolicies.Ai)]
-    public async Task<IActionResult> Chat(int id, [FromBody] ChatRequest request)
-    {
-        var result = await mediator.Send(new ChatCommand(id, request.Message));
+        // The token is passed on so a disconnected client also cancels the paid Claude call.
+        var result = await mediator.Send(new SummarizeBoardQuery(id), ct);
         return result is null ? NotFound() : Ok(result);
     }
 
     [HttpPost("{id:int}/chat/stream")]
     [EnableRateLimiting(RateLimitPolicies.Ai)]
+    [RequestSizeLimit(AiLimits.ChatRequestMaxBytes)]
     public async Task ChatStream(int id, [FromBody] ChatRequest request, CancellationToken ct)
-        => await chatStreamHandler.StreamAsync(id, request.Message, Response, ct);
-}
+    {
+        if (await budget.IsExhaustedAsync(ct))
+        {
+            Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            await Response.WriteAsJsonAsync(new { message = AiBudget.ExhaustedMessage }, ct);
+            return;
+        }
 
-// [ApiController] rejects requests that fail these checks with 400 before any Anthropic call is made.
-public record ChatRequest(
-    [Required, StringLength(ChatRequest.MaxMessageLength, MinimumLength = 1)] string Message)
-{
-    public const int MaxMessageLength = 2000;
+        await chatStreamHandler.StreamAsync(id, request, Response, ct);
+    }
 }

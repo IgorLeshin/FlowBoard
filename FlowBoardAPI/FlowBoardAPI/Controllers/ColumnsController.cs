@@ -1,13 +1,16 @@
 using FlowBoardAPI.Features.Columns.CreateColumn;
 using FlowBoardAPI.Features.Columns.DeleteColumn;
 using FlowBoardAPI.Features.Columns.UpdateColumn;
+using FlowBoardAPI.Infrastructure;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace FlowBoardAPI.Controllers;
 
 [ApiController]
 [Route("api/columns")]
+[EnableRateLimiting(RateLimitPolicies.Writes)]
 public class ColumnsController(IMediator mediator) : ControllerBase
 {
     [HttpPost]

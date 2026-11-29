@@ -22,6 +22,22 @@ namespace FlowBoardAPI.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("FlowBoardAPI.Models.AiUsageDay", b =>
+                {
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Date");
+
+                    b.ToTable("AiUsageDays");
+                });
+
             modelBuilder.Entity("FlowBoardAPI.Models.Board", b =>
                 {
                     b.Property<int>("Id")

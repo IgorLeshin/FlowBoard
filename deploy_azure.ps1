@@ -92,10 +92,13 @@ Ok "MCP image pushed"
 
 # ── 6. Deploy API Container App ──────────────────────────────────────────────
 Step "Deploying API to Container App '$APP_API'"
+# --max-replicas 1: the AI rate-limit counters live in memory per replica, so scaling out would multiply
+# the limits. The daily token budget is in SQL and holds either way.
 az containerapp update `
     --name $APP_API `
     --resource-group $RG `
-    --image "$ACR_SERVER/${APP_API}:$TAG"
+    --image "$ACR_SERVER/${APP_API}:$TAG" `
+    --max-replicas 1
 if ($LASTEXITCODE -ne 0) { Fail "API deploy failed" }
 Ok "API deployed"
 

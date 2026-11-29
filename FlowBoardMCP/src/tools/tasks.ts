@@ -26,23 +26,33 @@ export function registerTaskTools(server: McpServer, api: ApiClient): void {
     })
   );
 
+  // Partial update (PATCH): omitted fields keep their current value on the server. There are deliberately no
+  // defaults here — a zod default would be sent for every omitted field and silently overwrite it.
   server.tool(
     "update_task",
-    "Updates an existing task's title, description, and/or priority. All three fields (title, description, priority) are sent to the server — call get_board first to read current values for any field you do not intend to change.",
+    "Updates an existing task. Only the fields you pass are changed; omitted fields keep their current values. Pass an empty description to clear it.",
     {
       taskId: z.number().int().positive().describe("ID of the task to update"),
-      title: z.string().min(1).max(200).describe("Task title (required — pass the existing value to keep it unchanged)"),
-      description: z.string().max(2000).optional().describe("Task description (omit to clear)"),
-      priority: z.enum(PRIORITY).default("Medium").describe("Task priority (required — pass the existing value to keep it unchanged)"),
+      title: z.string().trim().min(1).max(200).optional().describe("New task title (omit to keep the current title)"),
+      description: z.string().max(2000).optional().describe("New task description (omit to keep it, empty string to clear it)"),
+      priority: z.enum(PRIORITY).optional().describe("New priority: Low, Medium, High, or Critical (omit to keep the current priority)"),
     },
-    async ({ taskId, title, description, priority }) => ({
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify(await api.updateTask(taskId, { title, description, priority }), null, 2),
-        },
-      ],
-    })
+    async ({ taskId, title, description, priority }) => {
+      if (title === undefined && description === undefined && priority === undefined) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Nothing to update: pass title, description and/or priority." }],
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(await api.patchTask(taskId, { title, description, priority }), null, 2),
+          },
+        ],
+      };
+    }
   );
 
   server.tool(

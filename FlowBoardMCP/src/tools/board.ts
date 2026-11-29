@@ -13,7 +13,7 @@ export function registerBoardTools(server: McpServer, api: ApiClient): void {
 
   server.tool(
     "get_board_summary",
-    "Returns an AI-generated daily standup summary of the current FlowBoard state.",
+    "Returns an AI-generated daily standup summary of the current FlowBoard state. Each call is a paid AI request that counts toward FlowBoard's shared daily AI limits — prefer get_board when you only need the data.",
     {},
     async () => ({
       content: [{ type: "text", text: (await api.getBoardSummary()).summary }],

@@ -1,6 +1,16 @@
 import { useRef, useState } from "react";
-import { streamChatMessage, createTask, deleteTask, RateLimitError, CHAT_MAX_MESSAGE_LENGTH } from "../api/client";
-import type { ProposedTask, ProposedDeletion } from "../api/client";
+import { isAxiosError } from "axios";
+import {
+  streamChatMessage,
+  createTask,
+  deleteTask,
+  RateLimitError,
+  CHAT_MAX_MESSAGE_LENGTH,
+  CHAT_HISTORY_MAX_MESSAGES,
+  CHAT_HISTORY_ASSISTANT_MAX_LENGTH,
+  CHAT_HISTORY_MAX_TOTAL_LENGTH,
+} from "../api/client";
+import type { ChatAction, ChatHistoryMessage, ProposedTask, ProposedDeletion } from "../api/client";
 
 type SpeechRecognitionInstance = {
   lang: string;
@@ -26,8 +36,13 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   proposedTasks?: ProposedTask[];
-  proposedDeletion?: ProposedDeletion;
+  proposedDeletions?: ProposedDeletion[];
+  /** What the server actually ran — shown instead of trusting the model's own description. */
+  actions?: ChatAction[];
+  notice?: string;
   streaming?: boolean;
+  /** The reply failed; the pair is left out of the history sent with later messages. */
+  failed?: boolean;
 }
 
 interface Props {
@@ -35,6 +50,9 @@ interface Props {
   onClose: () => void;
   onBoardChanged: () => void;
 }
+
+/** Tools that change the board immediately (lookups and proposals do not). */
+const MUTATING_TOOLS = new Set(["create_task", "update_task", "move_task"]);
 
 function renderText(text: string) {
   const parts = text.split("**");
@@ -48,12 +66,49 @@ function renderText(text: string) {
   );
 }
 
+const truncate = (text: string, max: number) => (text.length <= max ? text : text.slice(0, max - 1) + "…");
+
+/**
+ * Earlier messages for the model, newest first until the API's limits are reached
+ * (the API rejects requests over them, so the client trims instead of failing).
+ * Each assistant entry also lists the actions that really ran, so follow-ups like "move it to Done" get the right task ID.
+ */
+function buildHistory(messages: ChatMessage[]): ChatHistoryMessage[] {
+  const pairs: [ChatHistoryMessage, ChatHistoryMessage][] = [];
+  for (let i = 0; i + 1 < messages.length; i += 2) {
+    const question = messages[i];
+    const answer = messages[i + 1];
+    if (question.role !== "user" || answer.role !== "assistant" || answer.failed || answer.streaming) continue;
+
+    const done = (answer.actions ?? []).filter((a) => a.ok).map((a) => `- ${a.summary}`);
+    const answerText = [answer.text.trim(), done.length ? `Actions:\n${done.join("\n")}` : ""]
+      .filter(Boolean)
+      .join("\n\n");
+    if (!question.text.trim() || !answerText) continue;
+
+    pairs.push([
+      { role: "user", text: truncate(question.text, CHAT_MAX_MESSAGE_LENGTH) },
+      { role: "assistant", text: truncate(answerText, CHAT_HISTORY_ASSISTANT_MAX_LENGTH) },
+    ]);
+  }
+
+  const history: ChatHistoryMessage[] = [];
+  let total = 0;
+  for (let p = pairs.length - 1; p >= 0 && history.length + 2 <= CHAT_HISTORY_MAX_MESSAGES; p--) {
+    const size = pairs[p][0].text.length + pairs[p][1].text.length;
+    if (total + size > CHAT_HISTORY_MAX_TOTAL_LENGTH) break;
+    total += size;
+    history.unshift(...pairs[p]);
+  }
+  return history;
+}
+
 export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [creatingFor, setCreatingFor] = useState<number | null>(null);
-  const [deletingFor, setDeletingFor] = useState<number | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -108,9 +163,22 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
   };
 
+  const updateLastAssistant = (update: (m: ChatMessage) => ChatMessage) =>
+    setMessages((prev) => {
+      const updated = [...prev];
+      const last = updated[updated.length - 1];
+      if (last?.role === "assistant") updated[updated.length - 1] = update(last);
+      return updated;
+    });
+
+  const updateMessage = (index: number, update: (m: ChatMessage) => ChatMessage) =>
+    setMessages((prev) => prev.map((m, i) => (i === index ? update(m) : m)));
+
   const handleSend = async () => {
     const text = input.trim();
     if (!text || loading) return;
+
+    const history = buildHistory(messages);
 
     setInput("");
     setLoading(true);
@@ -125,60 +193,40 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     abortRef.current = controller;
 
     try {
-      for await (const event of streamChatMessage(boardId, text, controller.signal)) {
+      for await (const event of streamChatMessage(boardId, text, history, controller.signal)) {
         if (event.event === "token") {
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last?.role === "assistant")
-              updated[updated.length - 1] = { ...last, text: last.text + event.data.text };
-            return updated;
-          });
+          updateLastAssistant((last) => ({ ...last, text: last.text + event.data.text }));
           scrollToBottom();
         } else if (event.event === "done") {
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last?.role === "assistant")
-              updated[updated.length - 1] = {
-                ...last,
-                text: last.text || event.data.message,
-                proposedTasks: event.data.proposedTasks,
-                proposedDeletion: event.data.proposedDeletion,
-                streaming: false,
-              };
-            return updated;
-          });
-          if (!event.data.proposedTasks?.length && !event.data.proposedDeletion) {
-            onBoardChanged();
-          }
+          const done = event.data;
+          updateLastAssistant((last) => ({
+            ...last,
+            text: last.text || done.message,
+            proposedTasks: done.proposedTasks ?? undefined,
+            proposedDeletions: done.proposedDeletions ?? undefined,
+            actions: done.actions,
+            notice: done.notice ?? undefined,
+            streaming: false,
+          }));
+          const changedBoard = done.actions.some((a) => a.ok && MUTATING_TOOLS.has(a.tool));
+          const pendingConfirmation = !!done.proposedTasks?.length || !!done.proposedDeletions?.length;
+          if (changedBoard && !pendingConfirmation) onBoardChanged();
         } else if (event.event === "error") {
           throw new Error(event.data.message);
         }
       }
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
-        setMessages((prev) => {
-          const updated = [...prev];
-          const last = updated[updated.length - 1];
-          if (last?.role === "assistant")
-            updated[updated.length - 1] = {
-              ...last,
-              text: err instanceof RateLimitError ? err.message : "AI connection error. Please try again.",
-              streaming: false,
-            };
-          return updated;
-        });
+        updateLastAssistant((last) => ({
+          ...last,
+          text: err instanceof RateLimitError ? err.message : "AI connection error. Please try again.",
+          streaming: false,
+          failed: true,
+        }));
       }
     } finally {
       setLoading(false);
-      setMessages((prev) => {
-        const updated = [...prev];
-        const last = updated[updated.length - 1];
-        if (last?.role === "assistant" && last.streaming)
-          updated[updated.length - 1] = { ...last, streaming: false };
-        return updated;
-      });
+      updateLastAssistant((last) => (last.streaming ? { ...last, streaming: false } : last));
       abortRef.current = null;
       scrollToBottom();
     }
@@ -188,43 +236,36 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     setCreatingFor(msgIndex);
     try {
       await Promise.all(tasks.map((t) => createTask(t)));
-      setMessages((prev) =>
-        prev.map((m, i) =>
-          i === msgIndex ? { ...m, proposedTasks: undefined, text: m.text + "\n\n✓ Tasks created." } : m
-        )
-      );
+      updateMessage(msgIndex, (m) => ({ ...m, proposedTasks: undefined, text: m.text + "\n\n✓ Tasks created." }));
       onBoardChanged();
     } catch {
-      setMessages((prev) =>
-        prev.map((m, i) =>
-          i === msgIndex ? { ...m, text: m.text + "\n\nError creating tasks." } : m
-        )
-      );
+      updateMessage(msgIndex, (m) => ({ ...m, text: m.text + "\n\nError creating tasks." }));
     } finally {
       setCreatingFor(null);
     }
   };
 
   const handleConfirmDeletion = async (msgIndex: number, deletion: ProposedDeletion) => {
-    setDeletingFor(msgIndex);
+    setDeletingKey(`${msgIndex}:${deletion.taskId}`);
+    const removeCard = (m: ChatMessage) => m.proposedDeletions?.filter((d) => d.taskId !== deletion.taskId);
     try {
       await deleteTask(deletion.taskId);
-      setMessages((prev) =>
-        prev.map((m, i) =>
-          i === msgIndex
-            ? { ...m, proposedDeletion: undefined, text: m.text + `\n\n✓ Task "${deletion.taskTitle}" deleted.` }
-            : m
-        )
-      );
+      updateMessage(msgIndex, (m) => ({
+        ...m,
+        proposedDeletions: removeCard(m),
+        text: m.text + `\n\n✓ Task "${deletion.taskTitle}" deleted.`,
+      }));
       onBoardChanged();
-    } catch {
-      setMessages((prev) =>
-        prev.map((m, i) =>
-          i === msgIndex ? { ...m, text: m.text + "\n\nError deleting task." } : m
-        )
-      );
+    } catch (err) {
+      const gone = isAxiosError(err) && err.response?.status === 404;
+      updateMessage(msgIndex, (m) => ({
+        ...m,
+        proposedDeletions: gone ? removeCard(m) : m.proposedDeletions,
+        text: m.text + (gone ? `\n\nTask #${deletion.taskId} no longer exists.` : "\n\nError deleting task."),
+      }));
+      if (gone) onBoardChanged();
     } finally {
-      setDeletingFor(null);
+      setDeletingKey(null);
     }
   };
 
@@ -259,8 +300,8 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
           <p className="text-gray-400 text-sm text-center mt-8">
             Type a command, for example:<br />
             "Create a task: update dependencies"<br />
-            "Break task X into subtasks"<br />
-            "Show board summary"
+            "Break task #12 into subtasks"<br />
+            "Find tasks about login"
           </p>
         )}
         {messages.map((msg, i) => (
@@ -280,6 +321,23 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
                     </p>
                   ))
               }
+
+              {msg.actions && msg.actions.length > 0 && (
+                <ul className="mt-2 border-t border-gray-200 pt-2 space-y-0.5">
+                  {msg.actions.map((a, j) => (
+                    <li key={j} className="flex items-start gap-1.5 text-xs text-gray-600">
+                      <span className={`shrink-0 ${a.ok ? "text-green-600" : "text-red-500"}`}>{a.ok ? "✓" : "✗"}</span>
+                      <span>{a.summary}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {msg.notice && (
+                <p className="mt-2 rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-xs text-amber-800">
+                  {msg.notice}
+                </p>
+              )}
 
               {msg.proposedTasks && msg.proposedTasks.length > 0 && (
                 <div className="mt-3 border-t border-gray-200 pt-3">
@@ -308,21 +366,25 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
                 </div>
               )}
 
-              {msg.proposedDeletion && (
-                <div className="mt-3 border-t border-gray-200 pt-3">
-                  <p className="text-xs text-gray-500 mb-2 font-medium">Proposed action:</p>
-                  <p className="text-sm text-gray-800 mb-3">
-                    Delete task: <strong>{msg.proposedDeletion.taskTitle}</strong>
-                  </p>
-                  <button
-                    onClick={() => handleConfirmDeletion(i, msg.proposedDeletion!)}
-                    disabled={deletingFor === i}
-                    className="w-full px-3 py-1.5 text-xs bg-red-500 text-white rounded-lg hover:bg-red-600 disabled:opacity-50 transition-colors"
-                  >
-                    {deletingFor === i ? "Deleting…" : "Delete task"}
-                  </button>
-                </div>
-              )}
+              {msg.proposedDeletions?.map((deletion) => {
+                const key = `${i}:${deletion.taskId}`;
+                return (
+                  <div key={key} className="mt-3 border-t border-gray-200 pt-3">
+                    <p className="text-xs text-gray-500 mb-2 font-medium">Proposed action:</p>
+                    <p className="text-sm text-gray-800 mb-3">
+                      Delete task <span className="font-mono text-gray-500">#{deletion.taskId}</span>:{" "}
+                      <strong>{deletion.taskTitle}</strong>
+                    </p>
+                    <button
+                      onClick={() => handleConfirmDeletion(i, deletion)}
+                      disabled={deletingKey === key}
+                      className="w-full px-3 py-1.5 text-xs bg-red-500 text-white rounded-lg hover:bg-red-600 disabled:opacity-50 transition-colors"
+                    >
+                      {deletingKey === key ? "Deleting…" : "Delete task"}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         ))}
@@ -333,7 +395,6 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
         <textarea
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          maxLength={CHAT_MAX_MESSAGE_LENGTH}
           onKeyDown={(e) => {
             if (e.key === "Enter" && e.shiftKey) {
               e.preventDefault();
@@ -342,6 +403,7 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
           }}
           placeholder={isRecording ? "Listening…" : "Type a command… (Shift+Enter to send)"}
           disabled={loading}
+          maxLength={CHAT_MAX_MESSAGE_LENGTH}
           rows={2}
           className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-50 resize-none"
         />

@@ -60,23 +60,43 @@ export interface ProposedDeletion {
   taskTitle: string;
 }
 
-export interface ChatResponse {
-  message: string;
-  proposedTasks?: ProposedTask[];
-  proposedDeletion?: ProposedDeletion;
+/** One tool call the server ran (or skipped) — rendered as a checklist under the assistant reply. */
+export interface ChatAction {
+  tool: string;
+  taskId?: number | null;
+  ok: boolean;
+  summary: string;
 }
 
-export const sendChatMessage = (boardId: number, message: string): Promise<ChatResponse> =>
-  api.post<ChatResponse>(`/api/boards/${boardId}/chat`, { message }).then((r) => r.data);
+/** Payload of the SSE "done" event (ChatDoneDto on the API). */
+export interface ChatDone {
+  message: string;
+  proposedTasks?: ProposedTask[] | null;
+  proposedDeletions?: ProposedDeletion[] | null;
+  actions: ChatAction[];
+  /** Server-side notice the user must see (action limit, budget exhausted, reply cut off). */
+  notice?: string | null;
+}
+
+/** One earlier message replayed to the model so follow-ups ("move it to Done") have context. */
+export interface ChatHistoryMessage {
+  role: "user" | "assistant";
+  text: string;
+}
 
 export type ChatStreamEvent =
   | { event: "token";     data: { text: string } }
   | { event: "tool_call"; data: { name: string } }
-  | { event: "done";      data: ChatResponse }
+  | { event: "done";      data: ChatDone }
   | { event: "error";     data: { message: string } };
 
 /** Must match ChatRequest.MaxMessageLength on the API. */
 export const CHAT_MAX_MESSAGE_LENGTH = 2000;
+
+/** Must match the history limits in AiLimits on the API (MaxHistoryMessages / MaxHistoryAssistantChars / MaxHistoryTotalChars). */
+export const CHAT_HISTORY_MAX_MESSAGES = 6;
+export const CHAT_HISTORY_ASSISTANT_MAX_LENGTH = 1500;
+export const CHAT_HISTORY_MAX_TOTAL_LENGTH = 8000;
 
 /** Must match BoardTextLimits on the API (FlowBoardAPI/Features/BoardTextLimits.cs). */
 export const TASK_TITLE_MAX_LENGTH = 200;
@@ -84,28 +104,39 @@ export const TASK_DESCRIPTION_MAX_LENGTH = 2000;
 
 export const AI_RATE_LIMIT_MESSAGE = "AI request limit reached. Please try again later.";
 
-/** Thrown when the API's AI rate limit (HTTP 429: per-minute or daily cap) is hit. */
+/** Thrown when the API refuses an AI request with HTTP 429 (rate limit or daily AI budget). */
 export class RateLimitError extends Error {
-  constructor() {
-    super(AI_RATE_LIMIT_MESSAGE);
+  constructor(message?: string) {
+    super(message || AI_RATE_LIMIT_MESSAGE);
     this.name = "RateLimitError";
+  }
+}
+
+/** Reads the `message` field of a JSON error body, if there is one. */
+async function readErrorMessage(response: Response): Promise<string | undefined> {
+  try {
+    const body = await response.json();
+    return typeof body?.message === "string" ? body.message : undefined;
+  } catch {
+    return undefined;
   }
 }
 
 export async function* streamChatMessage(
   boardId: number,
   message: string,
+  history: ChatHistoryMessage[],
   signal?: AbortSignal
 ): AsyncGenerator<ChatStreamEvent> {
   const baseUrl = (import.meta.env.VITE_API_URL as string) ?? "";
   const response = await fetch(`${baseUrl}/api/boards/${boardId}/chat/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, history }),
     signal,
   });
 
-  if (response.status === 429) throw new RateLimitError();
+  if (response.status === 429) throw new RateLimitError(await readErrorMessage(response));
   if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
 
   const reader = response.body.getReader();

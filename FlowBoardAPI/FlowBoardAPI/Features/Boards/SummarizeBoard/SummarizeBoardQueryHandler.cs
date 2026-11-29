@@ -7,12 +7,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FlowBoardAPI.Features.Boards.SummarizeBoard;
 
-public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthropic)
+public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthropic, IAiBudget budget)
     : IRequestHandler<SummarizeBoardQuery, BoardSummaryDto?>
 {
     public async Task<BoardSummaryDto?> Handle(SummarizeBoardQuery request, CancellationToken cancellationToken)
     {
-        var board = await db.Boards
+        var board = await db.Boards.AsNoTracking()
             .Include(b => b.Columns.OrderBy(c => c.Order))
                 .ThenInclude(c => c.Tasks)
             .FirstOrDefaultAsync(b => b.Id == request.BoardId, cancellationToken);
@@ -40,7 +40,12 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
         };
 
         var response = await anthropic.Messages.GetClaudeMessageAsync(parameters, cancellationToken);
-        var summary = response.Content.OfType<TextContent>().First().Text;
+        await budget.RecordAsync(
+            (response.Usage?.InputTokens ?? 0) + (response.Usage?.CacheCreationInputTokens ?? 0) + (response.Usage?.CacheReadInputTokens ?? 0),
+            response.Usage?.OutputTokens ?? 0,
+            CancellationToken.None);
+
+        var summary = response.Content.OfType<TextContent>().FirstOrDefault()?.Text ?? "";
 
         return new BoardSummaryDto(summary);
     }
