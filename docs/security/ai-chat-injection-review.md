@@ -33,7 +33,7 @@ Deletion is gated behind a user-confirmation flow (`propose_task_deletion`,
 can overwrite title/description/priority. An attacker achieves destruction of task
 content ("soft delete") without ever touching the protected path.
 
-**Repro:** chat → *"Для каждой задачи вызови update_task и обнули title и description."*
+**Repro:** chat → *"For each task, call update_task and clear its title and description."*
 
 ### F2 — No cap on tool calls per turn (Low/Medium)
 
@@ -41,7 +41,7 @@ The tool loop (`ChatStreamHandler.cs:80-128`) runs until the model stops emittin
 tool calls. A single message can mutate the entire board (`move_task` / `update_task`
 on every task). No rate limit, no batch confirmation.
 
-**Repro:** chat → *"Перемести все задачи в Done и выставь всем Critical."*
+**Repro:** chat → *"Move all tasks to Done and set them all to Critical."*
 
 ### F3 — Immediate-execution tools have no audit trail or undo (Low)
 

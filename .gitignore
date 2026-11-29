@@ -28,6 +28,6 @@ dist/
 *.DS_Store
 Thumbs.db
 
-# Секреты деплоя — не коммитить
+# Deploy secrets — do not commit
 deploy-secrets.ps1
 deploy-vars.ps1
