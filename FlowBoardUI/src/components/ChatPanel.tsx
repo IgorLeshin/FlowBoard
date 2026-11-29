@@ -269,6 +269,17 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     }
   };
 
+  const busy = loading || creatingFor !== null || deletingKey !== null;
+
+  const handleClear = () => {
+    if (busy || messages.length === 0) return;
+    const hasPendingProposals = messages.some(
+      (m) => !!m.proposedTasks?.length || !!m.proposedDeletions?.length,
+    );
+    if (hasPendingProposals && !window.confirm("Clear the chat? Unconfirmed proposals will be discarded.")) return;
+    setMessages([]);
+  };
+
   const priorityLabel: Record<string, string> = {
     Low: "Low",
     Medium: "Medium",
@@ -287,12 +298,22 @@ export function ChatPanel({ boardId, onClose, onBoardChanged }: Props) {
     <div className="flex flex-col bg-white h-full">
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
         <h2 className="font-semibold text-gray-800 text-sm">AI Chat</h2>
-        <button
-          onClick={onClose}
-          className="text-gray-400 hover:text-gray-600 text-lg leading-none"
-        >
-          ✕
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={handleClear}
+            disabled={busy || messages.length === 0}
+            title={busy ? "Wait for the current reply to finish" : "Clear the conversation"}
+            className="text-xs text-gray-500 hover:text-gray-700 disabled:text-gray-300 disabled:cursor-not-allowed"
+          >
+            Clear
+          </button>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 text-lg leading-none"
+          >
+            ✕
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">

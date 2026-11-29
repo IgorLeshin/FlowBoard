@@ -171,6 +171,8 @@ Key patterns:
 - **Proposed deletions** — one card per proposal (`#id` + title from the DB) with its own red "Delete task" button; a 404 on confirm is shown as "no longer exists"
 - **`onBoardChanged`** fires after a turn whose actions changed the board (create/update/move) unless a confirmation card is pending, and after the user confirms a proposal
 
+The header has a **Clear** button that empties the conversation (and so the history sent with the next message). It is disabled while a reply is streaming or a proposal is being confirmed, and asks before discarding unconfirmed proposal cards. The conversation is in memory only — a page reload also clears it.
+
 Includes **voice input** via the Web Speech API (`en-US`, continuous mode) — a mic button toggles recording; final transcripts are appended to the input field. Send shortcut is Shift+Enter.
 
 ### MCP Server — FlowBoardMCP (Node.js / TypeScript)
