@@ -1,5 +1,4 @@
 using Anthropic.SDK;
-using Anthropic.SDK.Constants;
 using Anthropic.SDK.Messaging;
 using FlowBoardAPI.Data;
 using MediatR;
@@ -23,8 +22,9 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
 
         var parameters = new MessageParameters
         {
-            Model = AnthropicModels.Claude45Haiku,
-            MaxTokens = 1024,
+            Model = AiLimits.Model,
+            MaxTokens = AiLimits.SummaryMaxOutputTokens,
+            Thinking = new ThinkingParameters { Type = ThinkingType.adaptive, Effort = AiLimits.Effort },
             System =
             [
                 new SystemMessage(
@@ -45,7 +45,11 @@ public class SummarizeBoardQueryHandler(AppDbContext db, AnthropicClient anthrop
             response.Usage?.OutputTokens ?? 0,
             CancellationToken.None);
 
-        var summary = response.Content.OfType<TextContent>().FirstOrDefault()?.Text ?? "";
+        // Haiku 5.5 safety classifiers can decline a request (stop_reason "refusal"); check before reading content.
+        // Content is read by type: a response can begin with thinking blocks.
+        var summary = response.StopReason == "refusal"
+            ? "The AI declined to summarize this board. Try again later or edit any unusual task text."
+            : response.Content.OfType<TextContent>().FirstOrDefault()?.Text ?? "";
 
         return new BoardSummaryDto(summary);
     }

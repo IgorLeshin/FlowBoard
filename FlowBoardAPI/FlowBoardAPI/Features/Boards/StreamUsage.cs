@@ -10,7 +10,9 @@ namespace FlowBoardAPI.Features.Boards;
 /// </summary>
 public sealed class StreamUsage
 {
-    private const int CharsPerTokenEstimate = 3;
+    // Conservative for Claude Haiku 5.5: its tokenizer counts ~30% more tokens per character than Haiku 4.5,
+    // and thinking text is not returned (only its signature), so observed output characters undercount.
+    private const int CharsPerTokenEstimate = 2;
 
     public long ReportedInputTokens { get; private set; }
     public long ReportedOutputTokens { get; private set; }

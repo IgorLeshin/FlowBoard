@@ -7,6 +7,26 @@ namespace FlowBoardAPI.Features.Boards;
 /// </summary>
 public static class AiLimits
 {
+    // ── Model ────────────────────────────────────────────────────────────────────────────────────────
+    /// <summary>
+    /// Claude Haiku 5.5: $0.10 / $0.50 per million input / output tokens for prompts up to 100K tokens (every prompt
+    /// here is far smaller). Its tokenizer counts about 30% more tokens than Haiku 4.5 for the same text.
+    /// The bare ID is used because the pinned Anthropic.SDK has no constant for it.
+    /// </summary>
+    public const string Model = "claude-haiku-5-5";
+
+    /// <summary>
+    /// Haiku 5.5 always runs adaptive thinking (the SDK cannot turn it off); "low" keeps thinking short for chat and
+    /// summaries. Thinking tokens are billed as output and count toward max_tokens and the daily output budget.
+    /// </summary>
+    public const Anthropic.SDK.Messaging.ThinkingEffort Effort = Anthropic.SDK.Messaging.ThinkingEffort.low;
+
+    /// <summary>Per-call output cap for chat steps (thinking + text + tool input).</summary>
+    public const int ChatMaxOutputTokens = 4_096;
+
+    /// <summary>Per-call output cap for the board summary (thinking + text).</summary>
+    public const int SummaryMaxOutputTokens = 2_048;
+
     // ── Request rate limits (defaults for the "RateLimiting" config section) ─────────────────────────────
     /// <summary>Global burst guard for all AI endpoints combined, per minute.</summary>
     public const int DefaultRequestsPerMinute = 20;
@@ -24,10 +44,10 @@ public static class AiLimits
     public const int DefaultWritesPerMinutePerClient = 120;
 
     // ── Daily token budget (defaults for the "AiBudget" config section) ─────────────────────────────────
-    /// <summary>About $1/day of input on Claude Haiku 4.5 ($1 per million input tokens).</summary>
+    /// <summary>About $0.10/day of input on Claude Haiku 5.5 ($0.10 per million input tokens).</summary>
     public const long DefaultDailyInputTokens = 1_000_000;
 
-    /// <summary>About $0.75/day of output on Claude Haiku 4.5 ($5 per million output tokens).</summary>
+    /// <summary>About $0.075/day of output on Claude Haiku 5.5 ($0.50 per million output tokens, thinking included).</summary>
     public const long DefaultDailyOutputTokens = 150_000;
 
     // ── Chat loop ─────────────────────────────────────────────────────────────────────────────────────

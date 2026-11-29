@@ -20,7 +20,7 @@
 
 | Guard | Where | Default |
 |---|---|---|
-| Daily token budget (SQL, survives restarts, shared by replicas) — checked before every Claude call | `Features/Boards/AiBudget.cs`, config `AiBudget` | 1,000,000 input + 150,000 output tokens/day (≈ $1.75/day on Claude Haiku 4.5) |
+| Daily token budget (SQL, survives restarts, shared by replicas) — checked before every Claude call | `Features/Boards/AiBudget.cs`, config `AiBudget` | 1,000,000 input + 150,000 output tokens/day (≈ $0.18/day on Claude Haiku 5.5, thinking tokens included in output) |
 | AI request limits: global per minute / per day, per client per minute / per day | `Infrastructure/RateLimiting.cs`, config `RateLimiting` | 20/min, 300/day, 10/min/client, 100/day/client |
 | Write limit per client (task/column create, update, move, delete, reorder) | same | 120/min/client |
 | Max tool calls per chat message (≤ 6 Claude calls per message) | `AiLimits.MaxToolCallsPerTurn` | 5 |

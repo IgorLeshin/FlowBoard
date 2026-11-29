@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using Anthropic.SDK;
-using Anthropic.SDK.Constants;
 using Anthropic.SDK.Messaging;
 using FlowBoardAPI.Data;
 using Microsoft.EntityFrameworkCore;
@@ -59,8 +58,11 @@ public class ChatStreamHandler(
 
         var parameters = new MessageParameters
         {
-            Model = AnthropicModels.Claude45Haiku,
-            MaxTokens = 2048,
+            Model = AiLimits.Model,
+            MaxTokens = AiLimits.ChatMaxOutputTokens,
+            // Thinking blocks (with their signatures) stay in the assistant message built from the stream below and
+            // are sent back unchanged with the tool results; the conversation is append-only within a turn.
+            Thinking = new ThinkingParameters { Type = ThinkingType.adaptive, Effort = AiLimits.Effort },
             System = [new SystemMessage(systemPrompt)],
             Tools = tools,
             Messages = messages,
@@ -118,6 +120,14 @@ public class ChatStreamHandler(
                 var assistantMessage = new Message(outputs);
                 messages.Add(assistantMessage);
                 promptChars += usage.ObservedOutputChars;
+
+                if (stopReason == "refusal")
+                {
+                    // Haiku 5.5 safety classifiers can decline a request; there is no server-side fallback, and
+                    // nothing in a declined reply is run.
+                    notice = "The AI declined this request. Try rephrasing it.";
+                    break;
+                }
 
                 if (stopReason == "max_tokens")
                 {
